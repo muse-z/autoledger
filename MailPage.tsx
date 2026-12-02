@@ -2,6 +2,7 @@ import { type Accessor, computed, type JSX, signal, Storage, Text, View } from "
 import { Input } from "nsh/base";
 import { Mail } from "mail-native";
 import { CATEGORIES, type Entry, formatCents, type Kind, newId, todayString } from "./ledger";
+import { type Account } from "./ledger";
 import {
   type Candidate,
   candidateToEntry,
@@ -40,10 +41,12 @@ export interface MailController {
   accept: (key: string) => void;
   acceptAll: () => void;
   dismiss: (key: string) => void;
+  /** 在编辑页改过后入账：从待确认里移除并标为已处理（账目由编辑页保存）。 */
+  resolve: (key: string) => void;
 }
 
 /** 邮件导入的状态与动作。放在 App 层，切换页面时自动拉取照常进行。 */
-export function createMailController(deps: { entries: Accessor<Entry[]>; addEntries: (list: Entry[]) => void }): MailController {
+export function createMailController(deps: { entries: Accessor<Entry[]>; accounts: Accessor<Account[]>; addEntries: (list: Entry[]) => void }): MailController {
   const settings = signal<MailSettings>(decodeSettings(null));
   const pending = signal<Candidate[]>([]);
   const busy = signal(false);
@@ -165,7 +168,7 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; addEntr
       }));
       if (s.autoConfirm && found.length) {
         const now = Date.now();
-        deps.addEntries(found.map((c) => candidateToEntry(c, newId(), now)));
+        deps.addEntries(found.map((c) => candidateToEntry(c, newId(), now, new Set(deps.accounts().map((a) => a.id)))));
         markHandled(found.map((c) => c.key));
         status.set(`新邮件 ${mails.length} 封，已自动入账 ${found.length} 笔`);
       } else {
@@ -184,7 +187,7 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; addEntr
   const accept = (key: string) => {
     const c = pending().find((x) => x.key === key);
     if (!c) return;
-    deps.addEntries([candidateToEntry(c, newId(), Date.now())]);
+    deps.addEntries([candidateToEntry(c, newId(), Date.now(), new Set(deps.accounts().map((a) => a.id)))]);
     markHandled([key]);
     pending.set(pending().filter((x) => x.key !== key));
     savePending();
@@ -193,9 +196,14 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; addEntr
     const all = pending();
     if (!all.length) return;
     const now = Date.now();
-    deps.addEntries(all.map((c) => candidateToEntry(c, newId(), now)));
+    deps.addEntries(all.map((c) => candidateToEntry(c, newId(), now, new Set(deps.accounts().map((a) => a.id)))));
     markHandled(all.map((c) => c.key));
     pending.set([]);
+    savePending();
+  };
+  const resolve = (key: string) => {
+    markHandled([key]);
+    pending.set(pending().filter((x) => x.key !== key));
     savePending();
   };
   const dismiss = (key: string) => {
@@ -232,6 +240,7 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; addEntr
     accept,
     acceptAll,
     dismiss,
+    resolve,
   };
 }
 
@@ -306,7 +315,7 @@ function RuleEditor(props: { id: string; mail: MailController }) {
   );
 }
 
-export function MailPage(props: { mail: MailController }) {
+export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) => void }) {
   const m = props.mail;
   const s = m.settings;
   return (
@@ -332,6 +341,7 @@ export function MailPage(props: { mail: MailController }) {
                   <Text class="text-xs text-muted-foreground line-clamp-1">{`${c.from} — ${c.subject}`}</Text>
                   <View class="flex-row gap-2">
                     <SecondaryButton label="入账" testID={`accept-${c.key}`} onPress={() => m.accept(c.key)} />
+                    {props.onEdit ? <SecondaryButton label="修改后入账" testID={`edit-${c.key}`} onPress={() => props.onEdit!(c)} /> : null}
                     <SecondaryButton label="忽略" testID={`dismiss-${c.key}`} onPress={() => m.dismiss(c.key)} />
                   </View>
                 </View>

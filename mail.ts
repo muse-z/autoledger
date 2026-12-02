@@ -1,6 +1,6 @@
 // 邮件 → 账目：过滤规则、金额/商户/分类识别、邮件设置的存取。纯函数，方便测试。
 
-import { CATEGORIES, type Entry, type Kind, pad2, parseAmount } from "./ledger";
+import { CATEGORIES, DEFAULT_ACCOUNT_ID, type Entry, type Kind, pad2, parseAmount } from "./ledger";
 
 export interface MailRule {
   id: string;
@@ -61,6 +61,8 @@ export interface Candidate {
   from: string;
   subject: string;
   rule: string;
+  /** 入哪个账户：按发件人猜（支付宝/微信/银行信用卡），猜不到用默认账户。 */
+  accountId: string;
 }
 
 export const MAIL_SETTINGS_KEY = "ledger.mail.v1";
@@ -147,7 +149,9 @@ export function decodePending(raw: string | null): Candidate[] {
   if (!raw) return [];
   try {
     const p = JSON.parse(raw);
-    return Array.isArray(p) ? p.filter((c) => c && typeof c.key === "string" && Number.isSafeInteger(c.cents)) : [];
+    return Array.isArray(p)
+      ? p.filter((c) => c && typeof c.key === "string" && Number.isSafeInteger(c.cents)).map((c) => ({ accountId: DEFAULT_ACCOUNT_ID, ...c }))
+      : [];
   } catch {
     return [];
   }
@@ -267,6 +271,15 @@ export function localDate(iso: string, fallback: string): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+/** 按发件人猜账户 id；账户不存在时由调用方回落到默认账户。 */
+export function guessAccountId(from: string, ruleId: string): string {
+  const f = from.toLowerCase();
+  if (f.includes("alipay")) return "acc-alipay";
+  if (f.includes("tenpay") || f.includes("wechat") || f.includes("weixin")) return "acc-wechat";
+  if (ruleId === "bank") return "acc-credit";
+  return DEFAULT_ACCOUNT_ID;
+}
+
 export function mailKey(account: MailAccount, mail: MailLike): string {
   return `${account.user.trim().toLowerCase()}|${account.mailbox}|${mail.uidValidity}|${mail.uid}`;
 }
@@ -294,9 +307,11 @@ export function parseMail(mail: MailLike, rules: readonly MailRule[], account: M
     from: mail.from,
     subject: mail.subject,
     rule: rule.name,
+    accountId: guessAccountId(mail.from, rule.id),
   };
 }
 
-export function candidateToEntry(c: Candidate, id: string, now: number): Entry {
-  return { id, kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, createdAt: now, source: c.key };
+export function candidateToEntry(c: Candidate, id: string, now: number, accountIds?: ReadonlySet<string>): Entry {
+  const accountId = !accountIds || accountIds.has(c.accountId) ? c.accountId : DEFAULT_ACCOUNT_ID;
+  return { id, kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, createdAt: now, source: c.key, accountId, tags: [] };
 }

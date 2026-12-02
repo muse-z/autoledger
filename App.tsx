@@ -1,243 +1,182 @@
-import { computed, mount, Scroll, signal, Storage, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { type JSX, mount, Scroll, signal, Text, View } from "nsh";
+import { Button, createNavStack, NavPage, NavStack } from "nsh/base";
+import { type AppCtx, type Route, type Tab } from "./context";
+import { EMPTY_FILTER, monthOf, todayString } from "./ledger";
 import { createMailController, MailPage } from "./MailPage";
-import { Card, Chip } from "./ui";
-import {
-  byCategory,
-  CATEGORIES,
-  decodeEntries,
-  entriesOfMonth,
-  type Entry,
-  formatCents,
-  type Kind,
-  monthLabel,
-  monthOf,
-  newId,
-  parseAmount,
-  shiftMonth,
-  STORAGE_KEY,
-  summarize,
-  todayString,
-} from "./ledger";
+import { AccountEditPage, AccountsPage, AccountTxPage } from "./pages/Accounts";
+import { DataPage } from "./pages/Data";
+import { EditEntryPage } from "./pages/EditEntry";
+import { HomePage } from "./pages/Home";
+import { BudgetPage, CategoriesPage, MePage, RecurringEditPage, RecurringPage } from "./pages/Settings";
+import { StatsPage } from "./pages/Stats";
+import { createStore } from "./store";
+import { PageHeader } from "./ui";
 
-const KIND_LABEL: Record<Kind, string> = { expense: "支出", income: "收入" };
+const TABS: { value: Tab; label: string; icon: string }[] = [
+  { value: "home", label: "明细", icon: "🧾" },
+  { value: "stats", label: "统计", icon: "📊" },
+  { value: "accounts", label: "账户", icon: "💳" },
+  { value: "me", label: "我的", icon: "⚙️" },
+];
 
-function App() {
-  const entries = signal<Entry[]>([]);
-  const loaded = signal(false);
-  const month = signal(monthOf(todayString()));
+const TITLES: Record<Route["name"], string> = {
+  tabs: "记账本",
+  edit: "记一笔",
+  account: "账户",
+  accountTx: "账户明细",
+  categories: "分类管理",
+  budget: "预算",
+  recurring: "周期账单",
+  recurringEdit: "周期账单",
+  mail: "邮件导入",
+  data: "导入 / 导出",
+};
 
-  // 表单状态
-  const kind = signal<Kind>("expense");
-  const amount = signal("");
-  const category = signal(CATEGORIES.expense[0]);
-  const note = signal("");
-  const date = signal(todayString());
-  const error = signal("");
+function routeTitle(app: AppCtx, r: Route): string {
+  if (r.name === "edit") return r.id ? "编辑记录" : r.kind === "transfer" ? "转账" : "记一笔";
+  if (r.name === "account") return r.id ? "编辑账户" : "添加账户";
+  if (r.name === "accountTx") return app.store.accountName(r.id);
+  if (r.name === "recurringEdit") return r.id ? "编辑周期账单" : "添加周期账单";
+  return TITLES[r.name];
+}
 
-  Storage.getItem(STORAGE_KEY).then((raw) => {
-    entries.set(decodeEntries(raw));
-    loaded.set(true);
-  });
-
-  const persist = (next: Entry[]) => {
-    entries.set(next);
-    Storage.setItem(STORAGE_KEY, JSON.stringify(next)).catch(() => error.set("保存失败：存储空间不足"));
-  };
-
-  const monthEntries = computed(() => entriesOfMonth(entries(), month()));
-  const summary = computed(() => summarize(monthEntries()));
-  const expenseByCat = computed(() => byCategory(monthEntries(), "expense"));
-
-  const switchKind = (k: Kind) => {
-    kind.set(k);
-    category.set(CATEGORIES[k][0]);
-  };
-
-  const add = () => {
-    const cents = parseAmount(amount());
-    if (cents === null) {
-      error.set("请输入大于 0 的金额，最多两位小数");
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date().trim())) {
-      error.set("日期格式应为 YYYY-MM-DD");
-      return;
-    }
-    const entry: Entry = {
-      id: newId(),
-      kind: kind(),
-      cents,
-      category: category(),
-      note: note().trim(),
-      date: date().trim(),
-      createdAt: Date.now(),
-    };
-    persist([...entries(), entry]);
-    month.set(monthOf(entry.date));
-    amount.set("");
-    note.set("");
-    error.set("");
-  };
-
-  const remove = (id: string) => persist(entries().filter((e) => e.id !== id));
-
-  const tab = signal<"ledger" | "mail">("ledger");
-  const mail = createMailController({
-    entries,
-    addEntries: (list) => {
-      persist([...entries(), ...list]);
-      if (list.length) month.set(monthOf(list[list.length - 1].date));
-    },
-  });
-
+function SubPage(props: { app: AppCtx; route: Route; children?: JSX.Element }) {
+  const title = routeTitle(props.app, props.route);
   return (
-    <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-      {/* 顶部：月份切换 */}
-      <View class="flex-row items-center justify-between border-b border-border px-4 py-3">
-        <View role="button" accessibilityLabel="上个月" onPress={() => month.update((m) => shiftMonth(m, -1))} class="rounded-md px-3 py-1 active:bg-accent">
-          <Text class="text-xl text-foreground">‹</Text>
-        </View>
-        <Text class="text-lg font-semibold text-foreground">{() => `记账本 · ${monthLabel(month())}`}</Text>
-        <View role="button" accessibilityLabel="下个月" onPress={() => month.update((m) => shiftMonth(m, 1))} class="rounded-md px-3 py-1 active:bg-accent">
-          <Text class="text-xl text-foreground">›</Text>
-        </View>
+    <NavPage title={title} header={<PageHeader title={title} onBack={() => props.app.nav.pop()} />}>
+      <View class="flex-1 bg-background pb-[env(safe-area-inset-bottom)]">
+        <Scroll class="flex-1" contentClass="gap-4 p-4">
+          {props.children}
+        </Scroll>
       </View>
+    </NavPage>
+  );
+}
 
-      {/* 页面切换 */}
-      <View class="flex-row gap-2 border-b border-border px-4 py-2">
-        <Chip testID="tab-ledger" label="账本" selected={tab() === "ledger"} onPress={() => tab.set("ledger")} />
-        <Chip
-          testID="tab-mail"
-          label={mail.pending().length ? `邮件导入（${mail.pending().length}）` : "邮件导入"}
-          selected={tab() === "mail"}
-          onPress={() => tab.set("mail")}
-        />
-      </View>
-
-      <Scroll class="flex-1" contentClass="gap-4 p-4">
-        {() => (tab() === "mail" ? <MailPage mail={mail} /> : null)}
-        {() => (tab() === "ledger" ? (
-        <>
-        {/* 月度汇总 */}
-        <Card>
-          <View class="flex-row justify-between">
-            <View class="gap-1">
-              <Text class="text-xs text-muted-foreground">本月支出</Text>
-              <Text testID="sum-expense" class="text-xl font-semibold text-destructive">{() => formatCents(summary().expense)}</Text>
-            </View>
-            <View class="items-center gap-1">
-              <Text class="text-xs text-muted-foreground">本月收入</Text>
-              <Text testID="sum-income" class="text-xl font-semibold text-chart-2">{() => formatCents(summary().income)}</Text>
-            </View>
-            <View class="items-end gap-1">
-              <Text class="text-xs text-muted-foreground">结余</Text>
-              <Text testID="sum-balance" class="text-xl font-semibold text-foreground">{() => formatCents(summary().balance)}</Text>
-            </View>
-          </View>
-        </Card>
-
-        {/* 记一笔 */}
-        <Card title="记一笔">
-          <View class="flex-row gap-2">
-            {(["expense", "income"] as Kind[]).map((k) => (
-              <Chip testID={`kind-${k}`} label={KIND_LABEL[k]} selected={kind() === k} onPress={() => switchKind(k)} />
-            ))}
-          </View>
-          <Input
-            testID="amount"
-            placeholder="金额，例如 25.80"
-            keyboardType="decimal-pad"
-            value={amount()}
-            onChange={(e: { value: string }) => amount.set(e.value)}
-            onSubmit={add}
-            class="rounded-md border border-input bg-background px-3 py-2 text-lg text-foreground"
-          />
-          <View class="flex-row flex-wrap gap-2">
-            {() =>
-              CATEGORIES[kind()].map((c) => (
-                <Chip testID={`cat-${c}`} label={c} selected={category() === c} onPress={() => category.set(c)} />
-              ))
+function TabsPage(props: { app: AppCtx }) {
+  const { tab, nav } = props.app;
+  return (
+    <NavPage title="记账本" headerVisible={false}>
+      <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+        <Scroll class="flex-1" contentClass="gap-4 p-4 pb-24">
+          {() => {
+            switch (tab()) {
+              case "home":
+                return <HomePage app={props.app} />;
+              case "stats":
+                return <StatsPage app={props.app} />;
+              case "accounts":
+                return <AccountsPage app={props.app} />;
+              default:
+                return <MePage app={props.app} />;
             }
-          </View>
-          <View class="flex-row gap-2">
-            <Input
-              testID="date"
-              placeholder="YYYY-MM-DD"
-              value={date()}
-              onChange={(e: { value: string }) => date.set(e.value)}
-              class="w-32 rounded-md border border-input bg-background px-3 py-2 text-foreground"
-            />
-            <Input
-              testID="note"
-              placeholder="备注（可选）"
-              value={note()}
-              onChange={(e: { value: string }) => note.set(e.value)}
-              onSubmit={add}
-              class="flex-1 rounded-md border border-input bg-background px-3 py-2 text-foreground"
-            />
-          </View>
-          {() => (error() ? <Text class="text-sm text-destructive">{error()}</Text> : null)}
-          <View role="button" testID="add" onPress={add} class="items-center rounded-(--radius) bg-primary py-3 active:bg-primary/90">
-            <Text class="text-base font-medium text-primary-foreground">保存</Text>
-          </View>
-        </Card>
-
-        {/* 支出构成 */}
+          }}
+        </Scroll>
         {() =>
-          expenseByCat().length ? (
-            <Card title="支出构成">
-              {expenseByCat().map((c) => (
-                <View class="gap-1">
-                  <View class="flex-row justify-between">
-                    <Text class="text-sm text-foreground">{c.category}</Text>
-                    <Text class="text-sm text-muted-foreground">
-                      {`${formatCents(c.cents)} · ${Math.round(c.share * 100)}%`}
-                    </Text>
-                  </View>
-                  <View class="h-2 overflow-hidden rounded-full bg-muted">
-                    <View class="h-2 rounded-full bg-chart-1" style={{ width: `${Math.max(2, c.share * 100)}%` }} />
-                  </View>
-                </View>
-              ))}
-            </Card>
+          tab() === "home" ? (
+            <Button
+              testID="fab-add"
+              accessibilityLabel="记一笔"
+              onPress={() => nav.push({ name: "edit" })}
+              class="absolute bottom-24 right-5 size-14 items-center justify-center rounded-full bg-primary shadow-lg active:bg-primary/90"
+            >
+              <Text class="text-3xl text-primary-foreground">＋</Text>
+            </Button>
           ) : null
         }
+        <View class="flex-row border-t border-border bg-background pb-[env(safe-area-inset-bottom)]">
+          {TABS.map((t) => (
+            <Button testID={`tab-${t.value}`} selected={tab() === t.value} onPress={() => tab.set(t.value)} class="group flex-1 items-center gap-0.5 py-2 active:bg-accent">
+              <Text class="text-xl opacity-50 group-selected:opacity-100">{t.icon}</Text>
+              <Text class="text-xs text-muted-foreground group-selected:font-semibold group-selected:text-foreground">
+                {t.value === "me" && props.app.mail.pending().length ? `${t.label}·${props.app.mail.pending().length}` : t.label}
+              </Text>
+            </Button>
+          ))}
+        </View>
+      </View>
+    </NavPage>
+  );
+}
 
-        {/* 明细 */}
-        <Card title="明细">
-          {() =>
-            !loaded() ? (
-              <Text class="text-sm text-muted-foreground">加载中…</Text>
-            ) : monthEntries().length === 0 ? (
-              <Text class="text-sm text-muted-foreground">这个月还没有记录</Text>
-            ) : (
-              monthEntries().map((e) => (
-                <View class="flex-row items-center gap-3 border-t border-border pt-3">
-                  <View class="flex-1 gap-0.5">
-                    <Text class="text-base text-foreground">{e.note ? `${e.category} · ${e.note}` : e.category}</Text>
-                    <Text class="text-xs text-muted-foreground">{e.source ? `${e.date} · 来自邮件` : e.date}</Text>
-                  </View>
-                  <Text class={e.kind === "income" ? "text-base font-semibold text-chart-2" : "text-base font-semibold text-foreground"}>
-                    {`${e.kind === "income" ? "+" : "-"}${formatCents(e.cents)}`}
-                  </Text>
-                  <View
-                    role="button"
-                    accessibilityLabel={`删除 ${e.category} ${formatCents(e.cents)}`}
-                    onPress={() => remove(e.id)}
-                    class="rounded-md px-2 py-1 active:bg-destructive/10"
-                  >
-                    <Text class="text-sm text-destructive">删除</Text>
-                  </View>
-                </View>
-              ))
-            )
-          }
-        </Card>
-        </>
-        ) : null)}
-      </Scroll>
-    </View>
+function App() {
+  const store = createStore();
+  const nav = createNavStack<Route>([{ name: "tabs" }]);
+  const mail = createMailController({ entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
+  const app: AppCtx = { store, nav, mail, tab: signal<Tab>("home"), month: signal(monthOf(todayString())), filter: signal(EMPTY_FILTER) };
+
+  return (
+    <NavStack state={nav} class="flex-1 bg-background">
+      {(route) => {
+        switch (route.name) {
+          case "tabs":
+            return <TabsPage app={app} />;
+          case "edit":
+            return (
+              <SubPage app={app} route={route}>
+                <EditEntryPage app={app} id={route.id} kind={route.kind} accountId={route.accountId} draft={route.draft} mailKey={route.mailKey} />
+              </SubPage>
+            );
+          case "account":
+            return (
+              <SubPage app={app} route={route}>
+                <AccountEditPage app={app} id={route.id} />
+              </SubPage>
+            );
+          case "accountTx":
+            return (
+              <SubPage app={app} route={route}>
+                <AccountTxPage app={app} id={route.id} />
+              </SubPage>
+            );
+          case "categories":
+            return (
+              <SubPage app={app} route={route}>
+                <CategoriesPage app={app} />
+              </SubPage>
+            );
+          case "budget":
+            return (
+              <SubPage app={app} route={route}>
+                <BudgetPage app={app} />
+              </SubPage>
+            );
+          case "recurring":
+            return (
+              <SubPage app={app} route={route}>
+                <RecurringPage app={app} />
+              </SubPage>
+            );
+          case "recurringEdit":
+            return (
+              <SubPage app={app} route={route}>
+                <RecurringEditPage app={app} id={route.id} />
+              </SubPage>
+            );
+          case "mail":
+            return (
+              <SubPage app={app} route={route}>
+                <MailPage
+                  mail={mail}
+                  onEdit={(c) =>
+                    nav.push({
+                      name: "edit",
+                      mailKey: c.key,
+                      draft: { kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
+                    })
+                  }
+                />
+              </SubPage>
+            );
+          case "data":
+            return (
+              <SubPage app={app} route={route}>
+                <DataPage app={app} />
+              </SubPage>
+            );
+        }
+      }}
+    </NavStack>
   );
 }
 
