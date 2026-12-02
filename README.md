@@ -1,4 +1,4 @@
-# 记账本 (nsh-ledger)
+# 记账本 (autoledger)
 
 基于 [nsh (Native Shell)](https://nsh.dev/zh-CN) 的跨平台记账应用，TSX 编写。
 
