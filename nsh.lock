@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "mail-native",
+      "version": "0.1.0",
+      "path": "ext/mail-native",
+      "module": "mail-native"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
-import { computed, type JSX, mount, Scroll, signal, Storage, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { computed, mount, Scroll, signal, Storage, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import { createMailController, MailPage } from "./MailPage";
+import { Card, Chip } from "./ui";
 import {
   byCategory,
   CATEGORIES,
@@ -19,28 +21,6 @@ import {
 } from "./ledger";
 
 const KIND_LABEL: Record<Kind, string> = { expense: "支出", income: "收入" };
-
-function Chip(props: { label: string; selected: boolean; onPress: () => void; testID?: string }) {
-  return (
-    <Button
-      testID={props.testID}
-      selected={props.selected}
-      onPress={props.onPress}
-      class="group rounded-full bg-secondary px-3 py-1.5 active:bg-secondary/70 selected:bg-primary"
-    >
-      <Text class="text-sm text-secondary-foreground group-selected:text-primary-foreground">{props.label}</Text>
-    </Button>
-  );
-}
-
-function Card(props: { title?: string; children?: JSX.Element }) {
-  return (
-    <View class="gap-3 rounded-(--radius) border border-border bg-card p-4">
-      {props.title ? <Text class="text-base font-semibold text-card-foreground">{props.title}</Text> : null}
-      {props.children}
-    </View>
-  );
-}
 
 function App() {
   const entries = signal<Entry[]>([]);
@@ -102,6 +82,15 @@ function App() {
 
   const remove = (id: string) => persist(entries().filter((e) => e.id !== id));
 
+  const tab = signal<"ledger" | "mail">("ledger");
+  const mail = createMailController({
+    entries,
+    addEntries: (list) => {
+      persist([...entries(), ...list]);
+      if (list.length) month.set(monthOf(list[list.length - 1].date));
+    },
+  });
+
   return (
     <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       {/* 顶部：月份切换 */}
@@ -115,7 +104,21 @@ function App() {
         </View>
       </View>
 
+      {/* 页面切换 */}
+      <View class="flex-row gap-2 border-b border-border px-4 py-2">
+        <Chip testID="tab-ledger" label="账本" selected={tab() === "ledger"} onPress={() => tab.set("ledger")} />
+        <Chip
+          testID="tab-mail"
+          label={mail.pending().length ? `邮件导入（${mail.pending().length}）` : "邮件导入"}
+          selected={tab() === "mail"}
+          onPress={() => tab.set("mail")}
+        />
+      </View>
+
       <Scroll class="flex-1" contentClass="gap-4 p-4">
+        {() => (tab() === "mail" ? <MailPage mail={mail} /> : null)}
+        {() => (tab() === "ledger" ? (
+        <>
         {/* 月度汇总 */}
         <Card>
           <View class="flex-row justify-between">
@@ -213,7 +216,7 @@ function App() {
                 <View class="flex-row items-center gap-3 border-t border-border pt-3">
                   <View class="flex-1 gap-0.5">
                     <Text class="text-base text-foreground">{e.note ? `${e.category} · ${e.note}` : e.category}</Text>
-                    <Text class="text-xs text-muted-foreground">{e.date}</Text>
+                    <Text class="text-xs text-muted-foreground">{e.source ? `${e.date} · 来自邮件` : e.date}</Text>
                   </View>
                   <Text class={e.kind === "income" ? "text-base font-semibold text-chart-2" : "text-base font-semibold text-foreground"}>
                     {`${e.kind === "income" ? "+" : "-"}${formatCents(e.cents)}`}
@@ -231,6 +234,8 @@ function App() {
             )
           }
         </Card>
+        </>
+        ) : null)}
       </Scroll>
     </View>
   );

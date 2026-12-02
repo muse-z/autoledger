@@ -12,6 +12,8 @@ export interface Entry {
   /** 日期 YYYY-MM-DD。 */
   date: string;
   createdAt: number;
+  /** 从邮件导入时，邮件的键（用于去重）。 */
+  source?: string;
 }
 
 export const CATEGORIES: Record<Kind, string[]> = {
@@ -122,7 +124,12 @@ export function decodeEntries(raw: string | null): Entry[] {
         typeof e.category === "string" &&
         typeof e.date === "string" &&
         /^\d{4}-\d{2}-\d{2}$/.test(e.date),
-    ).map((e) => ({ ...e, note: typeof e.note === "string" ? e.note : "", createdAt: Number(e.createdAt) || 0 }));
+    ).map((e) => ({
+      ...e,
+      note: typeof e.note === "string" ? e.note : "",
+      createdAt: Number(e.createdAt) || 0,
+      source: typeof e.source === "string" ? e.source : undefined,
+    }));
   } catch {
     return [];
   }
