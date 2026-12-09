@@ -1,10 +1,11 @@
-// iCloud 同步的合并逻辑：纯函数，不碰 iCloud、不碰界面，全部可以在测试里跑。
+// iCloud（CloudKit）同步的合并逻辑：纯函数，不碰 CloudKit、不碰界面，全部可以在测试里跑。
 //
 // 模型：账本拆成一条条「记录」（一笔账、一个账户、一个分类、一条周期账单、一项预算、排序），
 // 每条记录带一个修改时间戳；删除留下墓碑（只有时间戳）。两份账本合并时，每条记录取时间戳最大的一方
 // （同一时刻：删除优先；都没删则按内容比较取一个），所以任意设备、任意顺序合并都会得到同一个结果。
 //
 // 存储动作不需要关心同步：store 每次保存时调用 stampChanges，比较前后两本账，给变了的记录打时间戳。
+// 每条记录就是 CloudKit 里的一条 CKRecord（见 ext/cloudkit-native）：内容 JSON + 时间戳 + 删除标记（软删除）。
 
 import { type Account, type Book, type Category, DEFAULT_ACCOUNT_ID, defaultAccounts, type Entry, type Recurring } from "./ledger";
 
@@ -15,17 +16,6 @@ export interface SyncMeta {
   tombstones: Record<string, number>;
   /** 见过的最大时间戳。新时间戳总比它大，避免某台设备时钟偏慢时改动被忽略。 */
   clock: number;
-}
-
-/** 写到 iCloud 的文件。 */
-export interface SyncDoc {
-  app: "autoledger";
-  schema: 1;
-  book: Book;
-  meta: SyncMeta;
-  /** 最后写入的设备（仅供排查）。 */
-  device: string;
-  writtenAt: number;
 }
 
 export const emptyMeta = (): SyncMeta => ({ stamps: {}, tombstones: {}, clock: 0 });
@@ -173,9 +163,16 @@ export interface MergeResult {
   meta: SyncMeta;
 }
 
-/** 合并任意多份账本（本机、iCloud 上的、iCloud 的冲突版本），结果与顺序无关。 */
-export function mergeBooks(sides: { book: Book; meta: SyncMeta }[]): MergeResult {
-  const all: Side[] = sides.map((s) => ({ records: recordsOf(s.book), meta: s.meta }));
+interface Merged {
+  records: Map<string, unknown>;
+  stamps: Record<string, number>;
+  tombstones: Record<string, number>;
+  clock: number;
+  /** 合并后修复动过的键（要重新上传）。 */
+  repaired: Set<string>;
+}
+
+function mergeSides(all: Side[]): Merged {
   const keys = new Set<string>();
   for (const s of all) {
     for (const k of s.records.keys()) keys.add(k);
@@ -198,12 +195,20 @@ export function mergeBooks(sides: { book: Book; meta: SyncMeta }[]): MergeResult
       tombstones[k] = win.t;
     }
   }
-  repair(records, stamps, tombstones, all);
-  return { book: bookFromRecords(records), meta: { stamps, tombstones, clock } };
+  const repaired = repair(records, stamps, tombstones, all);
+  for (const k of repaired) clock = Math.max(clock, stamps[k] ?? 0, tombstones[k] ?? 0);
+  return { records, stamps, tombstones, clock, repaired };
+}
+
+/** 合并任意多份账本，结果与顺序无关。 */
+export function mergeBooks(sides: { book: Book; meta: SyncMeta }[]): MergeResult {
+  const m = mergeSides(sides.map((s) => ({ records: recordsOf(s.book), meta: s.meta })));
+  return { book: bookFromRecords(m.records), meta: { stamps: m.stamps, tombstones: m.tombstones, clock: m.clock } };
 }
 
 /** 把一条记录救回来（被删了但还有记录引用它），时间戳压过墓碑，各设备做同样的修复。 */
-function revive(k: string, value: unknown, records: Map<string, unknown>, stamps: Record<string, number>, tombstones: Record<string, number>) {
+function revive(k: string, value: unknown, records: Map<string, unknown>, stamps: Record<string, number>, tombstones: Record<string, number>, touched: Set<string>) {
+  touched.add(k);
   const t = (tombstones[k] ?? 0) + 1;
   delete tombstones[k];
   records.set(k, value);
@@ -227,9 +232,10 @@ function lastKnown(k: string, all: Side[]): unknown {
  * - 被账目或周期账单引用的账户、分类不能消失（一台设备删了，另一台同时在用）；
  * - 两台设备从同一封邮件各导入了一笔：只留一笔。
  */
-function repair(records: Map<string, unknown>, stamps: Record<string, number>, tombstones: Record<string, number>, all: Side[]) {
+function repair(records: Map<string, unknown>, stamps: Record<string, number>, tombstones: Record<string, number>, all: Side[]): Set<string> {
+  const touched = new Set<string>();
   const defaultKey = `a:${DEFAULT_ACCOUNT_ID}`;
-  if (!records.has(defaultKey)) revive(defaultKey, lastKnown(defaultKey, all) ?? defaultAccounts()[0], records, stamps, tombstones);
+  if (!records.has(defaultKey)) revive(defaultKey, lastKnown(defaultKey, all) ?? defaultAccounts()[0], records, stamps, tombstones, touched);
 
   const users: (Entry | Recurring)[] = [];
   for (const [k, v] of records) if (k.startsWith("e:") || k.startsWith("r:")) users.push(v as Entry | Recurring);
@@ -240,13 +246,13 @@ function repair(records: Map<string, unknown>, stamps: Record<string, number>, t
       const k = `a:${id}`;
       if (records.has(k)) continue;
       const v = lastKnown(k, all);
-      if (v) revive(k, v, records, stamps, tombstones);
+      if (v) revive(k, v, records, stamps, tombstones, touched);
     }
     if (u.kind !== "transfer" && u.category) {
       const k = `c:${u.kind}:${u.category}`;
       if (!records.has(k)) {
         const v: Category = (lastKnown(k, all) as Category | undefined) ?? { name: u.category, kind: u.kind, icon: "package", archived: false };
-        revive(k, v, records, stamps, tombstones);
+        revive(k, v, records, stamps, tombstones, touched);
       }
     }
   }
@@ -265,8 +271,10 @@ function repair(records: Map<string, unknown>, stamps: Record<string, number>, t
       tombstones[k] = (stamps[k] ?? 0) + 1;
       delete stamps[k];
       records.delete(k);
+      touched.add(k);
     }
   }
+  return touched;
 }
 
 /** 两份 账本 + 元数据 是否相同（决定要不要写回）。 */
@@ -278,43 +286,103 @@ function recordsToObject(m: Map<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(m);
 }
 
-// ---------- 文件 ----------
+// ---------- 与 CloudKit 交换的记录 ----------
 
-export function encodeDoc(book: Book, meta: SyncMeta, device: string, now: number): string {
-  const doc: SyncDoc = { app: "autoledger", schema: 1, book, meta, device, writtenAt: now };
-  return JSON.stringify(doc);
+/** CloudKit 里的一条记录（ext/cloudkit-native 的 CloudRecord）。 */
+export interface WireRecord {
+  key: string;
+  stamp: number;
+  deleted: boolean;
+  /** 内容 JSON；删除时为空。 */
+  payload: string;
 }
 
-/** 解析 iCloud 上的文件；不是本应用的文件、或来自更新版本的格式时返回错误。 */
-export function decodeDoc(text: string, decodeBook: (raw: string) => Book): { doc: SyncDoc } | { error: string } {
-  let parsed: any;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { error: "iCloud 上的账本文件已损坏" };
+/** 服务器上已确认的版本：键 → 时间戳，删除记为 -(时间戳 + 1)。 */
+export type Synced = Record<string, number>;
+
+const syncedValue = (stamp: number, deleted: boolean) => (deleted ? -(stamp + 1) : stamp);
+
+/** 记下服务器上这条记录的版本。 */
+export function markSynced(synced: Synced, r: { key: string; stamp: number; deleted: boolean }) {
+  synced[r.key] = syncedValue(r.stamp, r.deleted);
+}
+
+/** 本机的这条记录（或墓碑）。不存在返回 null。 */
+export function wireOf(book: Book, meta: SyncMeta, key: string, records = recordsOf(book)): WireRecord | null {
+  if (records.has(key)) return { key, stamp: meta.stamps[key] ?? 0, deleted: false, payload: JSON.stringify(records.get(key)) };
+  if (meta.tombstones[key] !== undefined) return { key, stamp: meta.tombstones[key], deleted: true, payload: "" };
+  return null;
+}
+
+/** 本机与服务器已确认版本不同的记录：要上传的。 */
+export function dirtyRecords(book: Book, meta: SyncMeta, synced: Synced, extra: Iterable<string> = []): WireRecord[] {
+  const records = recordsOf(book);
+  const keys = new Set<string>(extra);
+  for (const k of records.keys()) if (synced[k] !== syncedValue(meta.stamps[k] ?? 0, false)) keys.add(k);
+  for (const [k, t] of Object.entries(meta.tombstones)) if (synced[k] !== syncedValue(t, true)) keys.add(k);
+  const out: WireRecord[] = [];
+  for (const k of [...keys].sort()) {
+    const w = wireOf(book, meta, k, records);
+    if (w) out.push(w);
   }
-  if (!parsed || parsed.app !== "autoledger" || !parsed.book) return { error: "iCloud 上的文件不是记账本的数据" };
-  if (typeof parsed.schema !== "number" || parsed.schema > 1) return { error: "iCloud 上的账本来自更新版本的记账本，请先升级这台设备上的应用" };
-  const m = parsed.meta ?? {};
-  const meta: SyncMeta = {
-    stamps: numberMap(m.stamps),
-    tombstones: numberMap(m.tombstones),
-    clock: Number.isFinite(m.clock) ? m.clock : 0,
-  };
-  return {
-    doc: {
-      app: "autoledger",
-      schema: 1,
-      book: decodeBook(JSON.stringify(parsed.book)),
-      meta,
-      device: typeof parsed.device === "string" ? parsed.device : "",
-      writtenAt: Number.isFinite(parsed.writtenAt) ? parsed.writtenAt : 0,
-    },
-  };
+  return out;
 }
 
-function numberMap(v: unknown): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (v && typeof v === "object") for (const [k, n] of Object.entries(v)) if (typeof n === "number" && Number.isFinite(n)) out[k] = n;
-  return out;
+/** 收到的记录内容是否像样（别的设备、更新的版本写的，至少不能让界面崩）。 */
+function validValue(key: string, v: any): boolean {
+  if (key === "budget:total" || key.startsWith("budget:cat:")) return Number.isSafeInteger(v) && v >= 0;
+  if (key.startsWith("order:")) return Array.isArray(v) && v.every((x) => typeof x === "string");
+  if (!v || typeof v !== "object") return false;
+  if (key.startsWith("e:")) return typeof v.id === "string" && ["expense", "income", "transfer"].includes(v.kind) && Number.isSafeInteger(v.cents) && typeof v.date === "string" && typeof v.accountId === "string" && Array.isArray(v.tags);
+  if (key.startsWith("a:")) return typeof v.id === "string" && typeof v.name === "string" && Number.isSafeInteger(v.initialCents);
+  if (key.startsWith("c:")) return typeof v.name === "string" && (v.kind === "expense" || v.kind === "income") && typeof v.icon === "string";
+  if (key.startsWith("r:")) return typeof v.id === "string" && Number.isSafeInteger(v.cents) && typeof v.nextDate === "string" && typeof v.accountId === "string";
+  return false;
+}
+
+export interface ApplyResult extends MergeResult {
+  /** 本机账本变了。 */
+  changed: boolean;
+  /** 要（重新）上传的键：本机版本比服务器的新，或合并修复动过。 */
+  push: string[];
+}
+
+/** 把服务器上来的记录（拉到的变化、冲突时服务器的版本）合并进本机。 */
+export function applyRemote(local: { book: Book; meta: SyncMeta }, incoming: WireRecord[]): ApplyResult {
+  const records = new Map<string, unknown>();
+  const stamps: Record<string, number> = {};
+  const tombstones: Record<string, number> = {};
+  const given = new Map<string, WireRecord>();
+  let clock = 0;
+  for (const r of incoming) {
+    if (!Number.isFinite(r.stamp)) continue;
+    if (r.deleted) {
+      tombstones[r.key] = r.stamp;
+    } else {
+      let v: unknown;
+      try {
+        v = JSON.parse(r.payload);
+      } catch {
+        continue;
+      }
+      if (!validValue(r.key, v)) continue;
+      records.set(r.key, v);
+      if (r.stamp) stamps[r.key] = r.stamp;
+    }
+    given.set(r.key, r);
+    clock = Math.max(clock, r.stamp);
+  }
+  const localSide: Side = { records: recordsOf(local.book), meta: local.meta };
+  const m = mergeSides([localSide, { records, meta: { stamps, tombstones, clock } }]);
+  const result: MergeResult = { book: bookFromRecords(m.records), meta: { stamps: m.stamps, tombstones: m.tombstones, clock: m.clock } };
+
+  const push = new Set<string>(m.repaired);
+  for (const [k, r] of given) {
+    const alive = m.records.has(k);
+    const t = alive ? (m.stamps[k] ?? 0) : m.tombstones[k];
+    if (t === undefined) continue;
+    const sameAsServer = alive !== r.deleted && t === r.stamp && (!alive || same(m.records.get(k), records.get(k)));
+    if (!sameAsServer) push.add(k);
+  }
+  return { ...result, changed: !sameState(result, local), push: [...push].sort() };
 }

@@ -7,7 +7,6 @@ const STATE_ICON: Record<string, { icon: IconName; tone: IconTone }> = {
   off: { icon: "cloud-off", tone: "muted-foreground" },
   checking: { icon: "refresh-cw", tone: "muted-foreground" },
   syncing: { icon: "refresh-cw", tone: "primary" },
-  waiting: { icon: "refresh-cw", tone: "primary" },
   synced: { icon: "cloud", tone: "income" },
   unavailable: { icon: "cloud-off", tone: "warning" },
   error: { icon: "cloud-off", tone: "destructive" },
@@ -54,9 +53,9 @@ export function SyncPage(props: { app: AppCtx }) {
         }
       </Card>
       <Card title="说明">
-        <Text class="text-sm text-muted-foreground">账本保存在你自己的 iCloud 云盘里，只有登录同一 Apple ID 的设备能看到。</Text>
-        <Text class="text-sm text-muted-foreground">两台设备改了同一笔记录时，以最后修改的为准；删除会同步到所有设备。离线时的修改会在联网后自动合并。</Text>
-        <Text class="text-sm text-muted-foreground">每台设备都需要在系统设置里登录 iCloud 并打开 iCloud 云盘。关闭同步不会删除任何数据。</Text>
+        <Text class="text-sm text-muted-foreground">账本保存在你自己 iCloud 账号的私有数据库里（CloudKit），只有登录同一 Apple ID 的设备能看到，不占用 iCloud 云盘的文件空间。</Text>
+        <Text class="text-sm text-muted-foreground">每一笔记录单独同步：两台设备改了同一笔时，以最后修改的为准；删除会同步到所有设备。离线时的修改会在联网后自动合并。</Text>
+        <Text class="text-sm text-muted-foreground">每台设备都需要在系统设置里登录 iCloud。关闭同步不会删除任何数据；退出或切换 iCloud 账号时同步会自动关闭。</Text>
       </Card>
     </View>
   );

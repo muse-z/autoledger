@@ -2,10 +2,10 @@
   "version": 2,
   "packages": [
     {
-      "name": "icloud-native",
+      "name": "cloudkit-native",
       "version": "0.1.0",
-      "path": "ext/icloud-native",
-      "module": "icloud-native"
+      "path": "ext/cloudkit-native",
+      "module": "cloudkit-native"
     },
     {
       "name": "mail-native",

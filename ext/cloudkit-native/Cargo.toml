@@ -1,0 +1,46 @@
+[package]
+name = "cloudkit-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "0.7.2"
+futures-channel = "0.3"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = { version = "0.6", features = ["exception"] }
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "NSArray",
+  "NSCoder",
+  "NSData",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSError",
+  "NSKeyedArchiver",
+  "NSObject",
+  "NSSet",
+  "NSString",
+  "NSValue",
+] }
+objc2-cloud-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "CKContainer",
+  "CKDatabase",
+  "CKError",
+  "CKRecord",
+  "CKRecordID",
+  "CKRecordZone",
+  "CKRecordZoneID",
+  "CKSyncEngine",
+  "CKSyncEngineConfiguration",
+  "CKSyncEngineEvent",
+  "CKSyncEngineRecordZoneChangeBatch",
+  "CKSyncEngineState",
+] }

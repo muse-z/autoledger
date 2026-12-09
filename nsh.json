@@ -7,8 +7,8 @@
     "mail-native": {
       "path": "ext/mail-native"
     },
-    "icloud-native": {
-      "path": "ext/icloud-native"
+    "cloudkit-native": {
+      "path": "ext/cloudkit-native"
     }
   },
   "theme": "theme.json",
@@ -29,11 +29,8 @@
       "com.apple.developer.icloud-container-identifiers": [
         "iCloud.com.example.app"
       ],
-      "com.apple.developer.ubiquity-container-identifiers": [
-        "iCloud.com.example.app"
-      ],
       "com.apple.developer.icloud-services": [
-        "CloudDocuments"
+        "CloudKit"
       ]
     }
   },
@@ -42,13 +39,10 @@
       "com.apple.developer.icloud-container-identifiers": [
         "iCloud.com.example.app"
       ],
-      "com.apple.developer.ubiquity-container-identifiers": [
-        "iCloud.com.example.app"
-      ],
       "com.apple.developer.icloud-services": [
-        "CloudDocuments"
+        "CloudKit"
       ],
-      "com.apple.developer.icloud-container-environment": "Production"
+      "com.apple.developer.icloud-container-environment": "Development"
     }
   }
 }
