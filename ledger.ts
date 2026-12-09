@@ -28,14 +28,19 @@ export interface Entry {
 export type AccountType = "cash" | "debit" | "credit" | "alipay" | "wechat" | "invest" | "other";
 
 export const ACCOUNT_TYPES: { value: AccountType; label: string; icon: string }[] = [
-  { value: "cash", label: "现金", icon: "💵" },
-  { value: "debit", label: "储蓄卡", icon: "💳" },
-  { value: "credit", label: "信用卡", icon: "🧾" },
-  { value: "alipay", label: "支付宝", icon: "🅰️" },
-  { value: "wechat", label: "微信", icon: "💬" },
-  { value: "invest", label: "投资", icon: "📈" },
-  { value: "other", label: "其他", icon: "👛" },
+  { value: "cash", label: "现金", icon: "banknote" },
+  { value: "debit", label: "储蓄卡", icon: "credit-card" },
+  { value: "credit", label: "信用卡", icon: "receipt" },
+  { value: "alipay", label: "支付宝", icon: "qr-code" },
+  { value: "wechat", label: "微信", icon: "message-circle" },
+  { value: "invest", label: "投资", icon: "trending-up" },
+  { value: "other", label: "其他", icon: "wallet" },
 ];
+
+/** 账户类型的图标名。 */
+export function accountTypeIcon(t: AccountType): string {
+  return (ACCOUNT_TYPES.find((x) => x.value === t) ?? ACCOUNT_TYPES[ACCOUNT_TYPES.length - 1]).icon;
+}
 
 export interface Account {
   id: string;
@@ -97,29 +102,29 @@ export interface Book {
 }
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  ["餐饮", "🍜"],
-  ["交通", "🚇"],
-  ["购物", "🛍️"],
-  ["居住", "🏠"],
-  ["日用", "🧴"],
-  ["娱乐", "🎮"],
-  ["通讯", "📱"],
-  ["医疗", "💊"],
-  ["学习", "📚"],
-  ["人情", "🎁"],
-  ["旅行", "✈️"],
-  ["其他", "📦"],
+  ["餐饮", "utensils"],
+  ["交通", "train-front"],
+  ["购物", "shopping-bag"],
+  ["居住", "house"],
+  ["日用", "shopping-basket"],
+  ["娱乐", "gamepad-2"],
+  ["通讯", "smartphone"],
+  ["医疗", "pill"],
+  ["学习", "book-open"],
+  ["人情", "gift"],
+  ["旅行", "plane"],
+  ["其他", "package"],
 ]
   .map(([name, icon]): Category => ({ name, icon, kind: "expense", archived: false }))
   .concat(
     [
-      ["工资", "💼"],
-      ["奖金", "🏆"],
-      ["理财", "📈"],
-      ["兼职", "🧑‍💻"],
-      ["红包", "🧧"],
-      ["退款", "↩️"],
-      ["其他", "💰"],
+      ["工资", "briefcase"],
+      ["奖金", "trophy"],
+      ["理财", "trending-up"],
+      ["兼职", "laptop"],
+      ["红包", "hand-coins"],
+      ["退款", "undo-2"],
+      ["其他", "coins"],
     ].map(([name, icon]): Category => ({ name, icon, kind: "income", archived: false })),
   );
 
@@ -536,7 +541,7 @@ export function decodeBook(rawBook: string | null, rawV1: string | null): Book {
       if (Array.isArray(b.categories) && b.categories.length) {
         book.categories = b.categories
           .filter((c: any) => c && typeof c.name === "string" && (c.kind === "expense" || c.kind === "income"))
-          .map((c: any): Category => ({ name: c.name, kind: c.kind, icon: typeof c.icon === "string" ? c.icon : "📦", archived: !!c.archived }));
+          .map((c: any): Category => ({ name: c.name, kind: c.kind, icon: typeof c.icon === "string" ? c.icon : "package", archived: !!c.archived }));
       }
       const ids = new Set(book.accounts.map((a) => a.id));
       if (Array.isArray(b.entries)) book.entries = b.entries.map((e: any) => decodeEntry(e, ids)).filter((e: Entry | null): e is Entry => e !== null);
@@ -562,15 +567,15 @@ export function decodeBook(rawBook: string | null, rawV1: string | null): Book {
   // 旧数据里有、默认分类里没有的分类，补进来。
   for (const e of book.entries) {
     if (e.kind !== "transfer" && !book.categories.some((c) => c.kind === e.kind && c.name === e.category)) {
-      book.categories.push({ name: e.category, kind: e.kind, icon: "📦", archived: false });
+      book.categories.push({ name: e.category, kind: e.kind, icon: "package", archived: false });
     }
   }
   return book;
 }
 
 export function categoryIcon(categories: readonly Category[], kind: TxKind, name: string): string {
-  if (kind === "transfer") return "🔁";
-  return categories.find((c) => c.kind === kind && c.name === name)?.icon ?? "📦";
+  if (kind === "transfer") return "arrow-left-right";
+  return categories.find((c) => c.kind === kind && c.name === name)?.icon ?? "package";
 }
 
 // ---------- CSV ----------
@@ -677,7 +682,7 @@ export function fromCsv(text: string, book: Pick<Book, "accounts" | "categories"
     }
     let category = kind === "transfer" ? "" : get(iCat) || "其他";
     if (kind !== "transfer" && !categories.some((c) => c.kind === kind && c.name === category)) {
-      const c: Category = { name: category, kind, icon: "📦", archived: false };
+      const c: Category = { name: category, kind, icon: "package", archived: false };
       categories.push(c);
       out.newCategories.push(c);
     }

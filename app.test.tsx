@@ -11,7 +11,7 @@ const snap = (app: { storage(): Record<string, string> }) => {
 
 test("adds an expense from the + button and shows it grouped by day", async () => {
   const app = await open("./App.tsx");
-  expect(app.texts()).toContain("这个月还没有记录，点右下角 ＋ 记一笔");
+  expect(app.texts()).toContain("这个月还没有记录");
   await app.press("id:fab-add");
   await app.type("id:amount", "25.80");
   await app.press("id:cat-交通");
@@ -122,7 +122,8 @@ test("stats show category share and drill down into the list", async () => {
   const app = await open("./App.tsx", { storage: { [BOOK_KEY]: JSON.stringify({ ...emptyBook(), entries }) } });
   await app.press("id:tab-stats");
   expect(app.texts()).toContain("40.00");
-  expect(app.texts()).toContain("餐饮  75%");
+  expect(app.texts()).toContain("餐饮");
+  expect(app.texts()).toContain("75% · 1 笔");
   await app.press("id:period-year");
   expect(app.texts()).toContain(`${today.slice(0, 4)}年`);
   await app.press("id:stats-cat-交通");
@@ -160,7 +161,7 @@ test("manages categories: add, rename (updating entries), refuse deleting a used
   await app.press("id:cat-delete");
   expect(app.texts()).toContain("这个分类有记录，不能删除，可以隐藏");
   await app.press("id:cat-archive");
-  expect(app.texts()).toContain("吃饭（已隐藏）");
+  expect(app.texts()).toContain("已隐藏");
 });
 
 test("recurring bill posts past occurrences right away", async () => {
@@ -189,13 +190,49 @@ test("migrates v1 data on first launch", async () => {
   expect(snap(app).entries[0]).toMatchObject({ id: "old", accountId: "acc-cash" });
 });
 
-test("CSV export falls back to the clipboard and import previews first", async () => {
+test("CSV export (desktop only) falls back to the clipboard", async () => {
   const entries: Entry[] = [{ id: "a", kind: "expense", cents: 1250, category: "餐饮", note: "午饭", date: today, createdAt: 1, accountId: "acc-cash", tags: [] }];
-  const app = await open("./App.tsx", { storage: { [BOOK_KEY]: JSON.stringify({ ...emptyBook(), entries }) } });
-  await app.press("id:tab-me");
-  await app.press("id:go-data");
+  const app = await open("./App.tsx", { platform: "macos", width: 1320, height: 820, storage: { [BOOK_KEY]: JSON.stringify({ ...emptyBook(), entries }) } });
+  await app.press("id:nav-data");
   await app.press("id:export-csv");
   await app.waitFor("id:data-status");
   const exported = app.clipboard();
   if (exported !== null) expect(exported).toContain("午饭");
+});
+
+test("phone layout has bottom tabs and no import/export", async () => {
+  const app = await open("./App.tsx");
+  await app.waitFor("id:tab-home");
+  expect(app.count("id:nav-home")).toBe(0);
+  await app.press("id:tab-me");
+  expect(app.count("id:go-data")).toBe(0);
+  expect(app.count("id:go-categories")).toBe(1);
+});
+
+test("desktop layout: sidebar sections, entries table, add from the sidebar", async () => {
+  const entries: Entry[] = [
+    { id: "a", kind: "expense", cents: 3000, category: "餐饮", note: "午饭", date: today, createdAt: 1, accountId: "acc-cash", tags: [] },
+  ];
+  const app = await open("./App.tsx", { platform: "macos", width: 1320, height: 820, storage: { [BOOK_KEY]: JSON.stringify({ ...emptyBook(), entries }) } });
+  await app.waitFor("id:nav-home");
+  expect(app.count("id:tab-home")).toBe(0);
+  // 表格列头和这一行
+  expect(app.texts()).toContain("备注");
+  expect(app.texts()).toContain("午饭");
+  expect(app.texts()).toContain("本月支出排行");
+  // 目录栏直接进入管理类栏目
+  await app.press("id:nav-categories");
+  await app.waitFor("id:category-餐饮");
+  await app.press("id:nav-budget");
+  await app.waitFor("id:budget-total");
+  await app.press("id:nav-stats");
+  await app.waitFor("id:stats-total");
+  // 记一笔在侧栏，存完回到原栏目
+  await app.press("id:fab-add");
+  await app.type("id:amount", "12");
+  await app.press("id:save");
+  await app.waitFor("id:stats-total");
+  expect(app.texts()).toContain("42.00");
+  await app.press("id:nav-home");
+  await app.waitFor("id:entry-a");
 });

@@ -7,5 +7,18 @@
     "mail-native": {
       "path": "ext/mail-native"
     }
+  },
+  "theme": "theme.json",
+  "icon": {
+    "macos": "assets/icon/icon-macos.png",
+    "ios": "assets/icon/icon.png",
+    "windows": "assets/icon/icon.png",
+    "linux": "assets/icon/icon.png",
+    "web": "assets/icon/icon.png",
+    "android": {
+      "foreground": "assets/icon/icon-android-fg.png",
+      "background": "assets/icon/icon-android-bg.png",
+      "monochrome": "assets/icon/icon-android-mono.png"
+    }
   }
 }

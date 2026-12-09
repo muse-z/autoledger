@@ -1,5 +1,4 @@
 import { computed, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { type AppCtx } from "../context";
 import {
   type Account,
@@ -14,7 +13,7 @@ import {
   sortEntries,
   summarize,
 } from "../ledger";
-import { Card, Chip, Field, inputClass, LinkButton, ListRow, PrimaryButton, SecondaryButton } from "../ui";
+import { Button, Card, Chip, Field, IconBadge, ListRow, resolveIcon, Stat, TextInput } from "../ui";
 import { EntryList } from "./EntryList";
 
 const typeInfo = (t: AccountType) => ACCOUNT_TYPES.find((x) => x.value === t) ?? ACCOUNT_TYPES[ACCOUNT_TYPES.length - 1];
@@ -27,45 +26,69 @@ function AccountRow(props: { app: AppCtx; account: Account }) {
     <ListRow
       testID={`account-${a.id}`}
       icon={typeInfo(a.type).icon}
+      iconTone={a.archived ? "neutral" : "primary"}
       title={a.name}
-      subtitle={[typeInfo(a.type).label, a.excludeFromTotal ? "不计入净资产" : "", a.archived ? "已归档" : ""].filter(Boolean).join(" · ")}
-      right={<Text testID={`balance-${a.id}`} class={bal() < 0 ? "text-base font-semibold text-destructive" : "text-base font-semibold text-foreground"}>{formatCents(bal())}</Text>}
+      subtitle={[typeInfo(a.type).label === a.name ? "" : typeInfo(a.type).label, a.excludeFromTotal ? "不计入净资产" : "", a.archived ? "已归档" : ""].filter(Boolean).join(" · ")}
+      right={<Text testID={`balance-${a.id}`} class={`text-base font-semibold tabular-nums ${bal() < 0 ? "text-destructive" : "text-foreground"}`}>{formatCents(bal())}</Text>}
       onPress={() => nav.push({ name: "accountTx", id: a.id })}
     />
   );
 }
 
 export function AccountsPage(props: { app: AppCtx }) {
-  const { store, nav } = props.app;
+  const { store, nav, desktop } = props.app;
   const showArchived = signal(false);
   const worth = computed(() => netWorth(store.activeAccounts(), store.balances()));
   const archived = computed(() => store.accounts().filter((a) => a.archived));
+  const actions = (
+    <View class="flex-row gap-2">
+      <Button testID="add-account" variant="outline" icon="plus" label="添加账户" class={desktop ? "" : "flex-1"} onPress={() => nav.push({ name: "account" })} />
+      <Button testID="transfer" variant="outline" icon="arrow-left-right" label="转账" class={desktop ? "" : "flex-1"} onPress={() => nav.push({ name: "edit", kind: "transfer" })} />
+    </View>
+  );
   return (
-    <View class="gap-4">
-      <Card>
-        <Text class="text-xs text-muted-foreground">净资产</Text>
-        <Text testID="net-worth" class="text-3xl font-semibold text-foreground">{formatCents(worth().net)}</Text>
-        <View class="flex-row gap-6">
-          <Text class="text-sm text-muted-foreground">{`资产 ${formatCents(worth().assets)}`}</Text>
-          <Text class="text-sm text-muted-foreground">{`负债 ${formatCents(worth().liabilities)}`}</Text>
-        </View>
-      </Card>
-      <View class="flex-row gap-2">
-        <View class="flex-1">
-          <SecondaryButton testID="add-account" label="＋ 添加账户" onPress={() => nav.push({ name: "account" })} />
-        </View>
-        <View class="flex-1">
-          <SecondaryButton testID="transfer" label="⇄ 转账" onPress={() => nav.push({ name: "edit", kind: "transfer" })} />
-        </View>
-      </View>
-      <Card title="账户">
+    <View class={desktop ? "gap-5" : "gap-4"}>
+      {desktop ? (
+        <>
+          <View class="flex-row justify-end">{actions}</View>
+          <View class="flex-row gap-4">
+            <Card class="flex-1">
+              <Stat testID="net-worth" label="净资产" value={formatCents(worth().net)} tone={worth().net < 0 ? "destructive" : "default"} />
+            </Card>
+            <Card class="flex-1">
+              <Stat label="资产" value={formatCents(worth().assets)} />
+            </Card>
+            <Card class="flex-1">
+              <Stat label="负债" value={formatCents(worth().liabilities)} tone={worth().liabilities ? "destructive" : "default"} />
+            </Card>
+          </View>
+        </>
+      ) : (
+        <>
+          <View class="gap-1 rounded-(--radius) bg-primary p-5">
+            <Text class="text-sm font-medium text-primary-foreground">净资产</Text>
+            <Text testID="net-worth" class="text-4xl font-bold tabular-nums text-primary-foreground">{formatCents(worth().net)}</Text>
+            <View class="flex-row gap-8 pt-2">
+              <Text class="text-sm tabular-nums text-primary-foreground/85">{`资产 ${formatCents(worth().assets)}`}</Text>
+              <Text class="text-sm tabular-nums text-primary-foreground/85">{`负债 ${formatCents(worth().liabilities)}`}</Text>
+            </View>
+          </View>
+          {actions}
+        </>
+      )}
+      <Card flush title="账户" class="overflow-hidden">
         {store.activeAccounts().map((a) => (
           <AccountRow app={props.app} account={a} />
         ))}
       </Card>
       {() =>
         archived().length ? (
-          <Card title={`已归档（${archived().length}）`} right={<LinkButton label={showArchived() ? "收起" : "展开"} onPress={() => showArchived.set(!showArchived())} />}>
+          <Card
+            flush
+            class="overflow-hidden"
+            title={`已归档（${archived().length}）`}
+            right={<Button variant="link" size="sm" label={showArchived() ? "收起" : "展开"} onPress={() => showArchived.set(!showArchived())} />}
+          >
             {showArchived() ? archived().map((a) => <AccountRow app={props.app} account={a} />) : null}
           </Card>
         ) : null
@@ -94,17 +117,20 @@ export function AccountTxPage(props: { app: AppCtx; id: string }) {
         const a = account();
         if (!a) return <Text class="text-sm text-muted-foreground">账户不存在</Text>;
         return (
-          <Card title={`${typeInfo(a.type).icon} ${a.name}`} right={<LinkButton testID="edit-account" label="编辑" onPress={() => nav.push({ name: "account", id: a.id })} />}>
-            <Text class="text-xs text-muted-foreground">当前余额</Text>
-            <Text testID="account-balance" class="text-3xl font-semibold text-foreground">{formatCents(store.balances().get(a.id) ?? 0)}</Text>
-            <Text class="text-sm text-muted-foreground">{`初始 ${formatCents(a.initialCents)} · 流入 ${formatCents(flow().inflow)} · 流出 ${formatCents(flow().outflow)}`}</Text>
+          <Card>
+            <View class="flex-row items-center gap-3">
+              <IconBadge icon={typeInfo(a.type).icon} />
+              <View class="flex-1">
+                <Text class="text-base font-semibold text-foreground">{a.name}</Text>
+                <Text class="text-xs text-muted-foreground">{typeInfo(a.type).label}</Text>
+              </View>
+              <Button testID="edit-account" variant="ghost" size="sm" icon="pencil" label="编辑" onPress={() => nav.push({ name: "account", id: a.id })} />
+            </View>
+            <Stat testID="account-balance" size="lg" label="当前余额" value={formatCents(store.balances().get(a.id) ?? 0)} />
+            <Text class="text-xs tabular-nums text-muted-foreground">{`初始 ${formatCents(a.initialCents)} · 流入 ${formatCents(flow().inflow)} · 流出 ${formatCents(flow().outflow)}`}</Text>
             <View class="flex-row gap-2">
-              <View class="flex-1">
-                <SecondaryButton label="记一笔" onPress={() => nav.push({ name: "edit", accountId: a.id })} />
-              </View>
-              <View class="flex-1">
-                <SecondaryButton label="转账" onPress={() => nav.push({ name: "edit", kind: "transfer", accountId: a.id })} />
-              </View>
+              <Button variant="primary" icon="plus" label="记一笔" class="flex-1" onPress={() => nav.push({ name: "edit", accountId: a.id })} />
+              <Button variant="outline" icon="arrow-left-right" label="转账" class="flex-1" onPress={() => nav.push({ name: "edit", kind: "transfer", accountId: a.id })} />
             </View>
           </Card>
         );
@@ -154,35 +180,38 @@ export function AccountEditPage(props: { app: AppCtx; id?: string }) {
     <View class="gap-4">
       <Card>
         <Field label="账户名称">
-          <Input testID="account-name" value={name()} placeholder="例如 招商银行储蓄卡" onChange={(e: { value: string }) => name.set(e.value)} class={inputClass} />
+          <TextInput testID="account-name" value={name()} placeholder="例如 招商银行储蓄卡" onChange={(e) => name.set(e.value)} />
         </Field>
         <Field label="类型">
           <View class="flex-row flex-wrap gap-2">
             {ACCOUNT_TYPES.map((t) => (
-              <Chip testID={`account-type-${t.value}`} label={`${t.icon} ${t.label}`} selected={type() === t.value} onPress={() => type.set(t.value)} />
+              <Chip testID={`account-type-${t.value}`} icon={resolveIcon(t.icon)} label={t.label} selected={type() === t.value} onPress={() => type.set(t.value)} />
             ))}
           </View>
         </Field>
-        <Field label="初始余额（信用卡欠款填负数）">
-          <Input testID="account-initial" value={initial()} keyboardType="numbers-and-punctuation" placeholder="0" onChange={(e: { value: string }) => initial.set(e.value)} class={inputClass} />
+        <Field label="初始余额" hint="信用卡欠款填负数">
+          <TextInput testID="account-initial" value={initial()} keyboardType="numbers-and-punctuation" placeholder="0" onChange={(e) => initial.set(e.value)} />
         </Field>
         <Chip testID="account-exclude" label={exclude() ? "不计入净资产：是" : "不计入净资产：否"} selected={exclude()} onPress={() => exclude.set(!exclude())} />
         {() => (error() ? <Text testID="account-error" class="text-sm text-destructive">{error()}</Text> : null)}
-        <PrimaryButton testID="save-account" label="保存" onPress={save} />
+        <Button testID="save-account" variant="primary" size="lg" label="保存" onPress={save} />
       </Card>
       {existing && existing.id !== DEFAULT_ACCOUNT_ID ? (
         <Card title="更多">
-          <SecondaryButton
+          <Button
             testID="archive-account"
+            variant="outline"
+            icon="archive"
             label={existing.archived ? "取消归档" : "归档（记录保留，不再出现在选择列表）"}
             onPress={() => {
               store.upsertAccount({ ...existing, archived: !existing.archived });
               nav.pop();
             }}
           />
-          <SecondaryButton
+          <Button
             testID="delete-account"
-            danger
+            variant="danger"
+            icon="trash-2"
             label="删除账户"
             onPress={() => {
               if (store.deleteAccount(existing.id)) nav.popToRoot();

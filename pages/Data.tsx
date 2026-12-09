@@ -3,7 +3,7 @@ import { Clipboard, Picker, Share, signal, Text, View } from "nsh";
 import process from "process";
 import { type AppCtx } from "../context";
 import { type CsvImport, fromCsv, newId, todayString, toCsv } from "../ledger";
-import { Card, SecondaryButton } from "../ui";
+import { Button, Card } from "../ui";
 
 /** 把文本写到应用数据目录并弹出系统分享；没有文件系统时复制到剪贴板。 */
 async function exportText(fileName: string, text: string, title: string): Promise<string> {
@@ -47,22 +47,28 @@ export function DataPage(props: { app: AppCtx }) {
   };
 
   return (
-    <View class="gap-4">
+    <View class="gap-5">
       <Card title="导出">
-        <SecondaryButton
+        <Button variant="outline"
           testID="export-csv"
+          icon="file-down"
+          class="self-start"
           label="导出 CSV（Excel / Numbers 可打开）"
           onPress={() => run(async () => status.set(await exportText(`记账本-${todayString()}.csv`, "﻿" + toCsv(store.entries(), store.accounts()), "记账本 CSV")))}
         />
-        <SecondaryButton
+        <Button variant="outline"
           testID="backup"
+          icon="hard-drive-download"
+          class="self-start"
           label="完整备份（含账户、分类、预算、周期账单）"
           onPress={() => run(async () => status.set(await exportText(`记账本备份-${todayString()}.json`, store.backupJson(), "记账本备份")))}
         />
       </Card>
       <Card title="导入">
-        <SecondaryButton
+        <Button variant="outline"
           testID="import-csv"
+          icon="file-up"
+          class="self-start"
           label="从 CSV 导入"
           onPress={() =>
             run(async () => {
@@ -76,12 +82,12 @@ export function DataPage(props: { app: AppCtx }) {
           const p = preview();
           if (!p) return null;
           return (
-            <View class="gap-2 rounded-lg bg-muted/40 p-3">
+            <View class="gap-3 rounded-(--radius-inner) bg-muted p-4">
               <Text testID="import-preview" class="text-sm text-foreground">
                 {`将导入 ${p.entries.length} 笔记录${p.newAccounts.length ? `，新建账户 ${p.newAccounts.map((a) => a.name).join("、")}` : ""}${p.newCategories.length ? `，新建分类 ${p.newCategories.map((c) => c.name).join("、")}` : ""}${p.skipped ? `；${p.skipped} 行无法识别，已跳过` : ""}`}
               </Text>
               <View class="flex-row gap-2">
-                <SecondaryButton
+                <Button variant="outline"
                   testID="confirm-import"
                   label="确认导入"
                   disabled={!p.entries.length}
@@ -91,14 +97,16 @@ export function DataPage(props: { app: AppCtx }) {
                     status.set(`已导入 ${p.entries.length} 笔`);
                   }}
                 />
-                <SecondaryButton label="取消" onPress={() => preview.set(null)} />
+                <Button variant="outline" label="取消" onPress={() => preview.set(null)} />
               </View>
             </View>
           );
         }}
         <Text class="text-xs text-muted-foreground">CSV 列：日期,类型,金额,分类,账户,转入账户,备注,标签（与导出格式相同）。缺少的账户和分类会自动新建。</Text>
-        <SecondaryButton
+        <Button variant="outline"
           testID="restore"
+          icon="archive"
+          class="self-start"
           label="从备份恢复"
           onPress={() =>
             run(async () => {
@@ -109,12 +117,11 @@ export function DataPage(props: { app: AppCtx }) {
         />
         {() =>
           confirmRestore() !== null ? (
-            <View class="gap-2 rounded-lg bg-muted/40 p-3">
+            <View class="gap-3 rounded-(--radius-inner) bg-muted p-4">
               <Text class="text-sm text-foreground">恢复会用备份替换当前全部数据，当前数据不会保留。确定吗？</Text>
               <View class="flex-row gap-2">
-                <SecondaryButton
+                <Button variant="danger"
                   testID="confirm-restore"
-                  danger
                   label="替换并恢复"
                   onPress={() => {
                     const err = store.restoreJson(confirmRestore()!);
@@ -123,7 +130,7 @@ export function DataPage(props: { app: AppCtx }) {
                     else status.set(`已恢复，共 ${store.entries().length} 笔记录`);
                   }}
                 />
-                <SecondaryButton label="取消" onPress={() => confirmRestore.set(null)} />
+                <Button variant="outline" label="取消" onPress={() => confirmRestore.set(null)} />
               </View>
             </View>
           ) : null

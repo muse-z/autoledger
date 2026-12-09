@@ -4,7 +4,11 @@ import { type Entry, type Filter, type TxKind } from "./ledger";
 import { type MailController } from "./MailPage";
 import { type Store } from "./store";
 
-export type Tab = "home" | "stats" | "accounts" | "me";
+/**
+ * 顶层栏目。手机端底部标签只有前四个（me 汇总其余设置）；
+ * 电脑端左侧目录栏直接列出除 me 以外的全部栏目。
+ */
+export type Tab = "home" | "stats" | "accounts" | "me" | "categories" | "budget" | "recurring" | "mail" | "data";
 
 export type Route =
   | { name: "tabs" }
@@ -27,4 +31,8 @@ export interface AppCtx {
   /** 明细与统计共用的当前月份 YYYY-MM。 */
   month: Signal<string>;
   filter: Signal<Filter>;
+  /** 电脑端布局（左侧目录栏、表格、多栏）。手机端为 false。 */
+  desktop: boolean;
+  /** 打开一个栏目：电脑端切换目录，手机端设置页压栈。 */
+  open: (tab: Tab) => void;
 }

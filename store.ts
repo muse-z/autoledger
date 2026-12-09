@@ -87,7 +87,7 @@ export function createStore() {
     if (!name) return "分类名不能为空";
     const clash = book().categories.some((x) => x.kind === c.kind && x.name === name && x.name !== oldName);
     if (clash) return "已有同名分类";
-    const next: Category = { ...c, name, icon: c.icon.trim() || "📦" };
+    const next: Category = { ...c, name, icon: c.icon.trim() || "package" };
     update((b) => {
       const rename = (n: string, kind: string) => (oldName !== null && kind === c.kind && n === oldName ? name : n);
       const budgetCats = { ...b.budget.categories };

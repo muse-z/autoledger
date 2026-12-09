@@ -125,7 +125,7 @@ test("fetches, confirms one, dismisses another and does not re-import them", asy
   await app.press("id:accept-all");
   await app.press("id:back");
   await app.press("id:tab-home");
-  expect(app.texts()).toContain("信用卡 · 星巴克咖啡 · 📧");
+  expect(app.texts()).toContain("信用卡 · 星巴克咖啡");
   expect(app.texts()).toContain("+99.00");
 });
 
@@ -148,7 +148,8 @@ test("auto-fetch runs at launch", async () => {
     modules: { "mail-native": { "Mail.fetch": () => (n++, [bankMail]) } },
   });
   await app.waitUntil(() => n > 0);
-  expect(app.texts()).toContain("我的·1");
+  await app.press("id:tab-me");
+  expect(app.texts()).toContain("1 笔待确认");
 });
 
 test("shows connection errors and asks for credentials", async () => {

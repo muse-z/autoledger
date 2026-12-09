@@ -1,0 +1,18 @@
+<!-- 收据：圆角顶 + 锯齿底 -->
+<g>
+  <path d="M 322 250 Q 322 214 358 214 L 666 214 Q 702 214 702 250 L 702 770
+           L 663 740 L 624 770 L 585 740 L 546 770 L 507 740 L 468 770 L 429 740 L 390 770 L 351 740 L 322 762 Z"
+        fill="#ffffff"/>
+  <rect x="386" y="318" width="252" height="34" rx="17" fill="#fdba74"/>
+  <rect x="386" y="402" width="190" height="34" rx="17" fill="#fed7aa"/>
+  <rect x="386" y="486" width="220" height="34" rx="17" fill="#fed7aa"/>
+  <rect x="386" y="570" width="150" height="34" rx="17" fill="#fed7aa"/>
+</g>
+<!-- 硬币 ¥ -->
+<g>
+  <circle cx="690" cy="676" r="150" fill="#9a3412"/>
+  <circle cx="690" cy="676" r="150" fill="none" stroke="#ffffff" stroke-width="22"/>
+  <path d="M 632 590 L 690 668 L 748 590" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 690 668 L 690 768" stroke="#ffffff" stroke-width="30" stroke-linecap="round"/>
+  <path d="M 638 676 L 742 676 M 638 724 L 742 724" stroke="#ffffff" stroke-width="26" stroke-linecap="round"/>
+</g>

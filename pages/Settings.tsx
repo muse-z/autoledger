@@ -1,9 +1,9 @@
 import { computed, signal, Text, untracked, View } from "nsh";
-import { Input } from "nsh/base";
 import { type AppCtx } from "../context";
 import {
   budgetStatus,
   type Category,
+  categoryIcon,
   centsToInput,
   entriesOfMonth,
   formatCents,
@@ -16,31 +16,38 @@ import {
   type Recurring,
   todayString,
 } from "../ledger";
-import { amountClass, Card, Chip, Field, inputClass, LinkButton, ListRow, PrimaryButton, ProgressBar, SecondaryButton, Segmented, signedAmount } from "../ui";
+import { amountClass, Badge, Button, Card, CATEGORY_ICON_CHOICES, Chip, Empty, Field, IconBadge, IconButton, ListRow, Pressable, ProgressBar, resolveIcon, Segmented, signedAmount, TextInput } from "../ui";
 import { EntryForm } from "./EntryForm";
 
 export function MePage(props: { app: AppCtx }) {
-  const { store, nav, mail } = props.app;
+  const { store, mail } = props.app;
   const b = store.book;
+  // 手机端只保留常用的管理功能；导入导出等在电脑端。
   return (
     <View class="gap-4">
-      <Card>
-        <ListRow testID="go-categories" icon="🗂️" title="分类管理" subtitle="添加、改名、排序、隐藏分类" right={`${b().categories.filter((c) => !c.archived).length} 个`} onPress={() => nav.push({ name: "categories" })} />
+      <Card flush class="overflow-hidden">
+        <ListRow testID="go-categories" icon="layout-grid" title="分类管理" subtitle="添加、改名、排序、隐藏分类" right={`${b().categories.filter((c) => !c.archived).length} 个`} onPress={() => props.app.open("categories")} />
         <ListRow
           testID="go-budget"
-          icon="🎯"
+          icon="target"
           title="预算"
           subtitle="每月总预算和分类预算"
           right={b().budget.totalCents ? formatCents(b().budget.totalCents) : "未设置"}
-          onPress={() => nav.push({ name: "budget" })}
+          onPress={() => props.app.open("budget")}
         />
-        <ListRow testID="go-recurring" icon="🔁" title="周期账单" subtitle="房租、订阅、工资等自动记账" right={`${b().recurring.filter((r) => r.enabled).length} 个`} onPress={() => nav.push({ name: "recurring" })} />
+        <ListRow testID="go-recurring" icon="repeat" title="周期账单" subtitle="房租、订阅、工资等自动记账" right={`${b().recurring.filter((r) => r.enabled).length} 个`} onPress={() => props.app.open("recurring")} />
       </Card>
-      <Card>
-        <ListRow testID="go-mail" icon="📧" title="邮件导入" subtitle="从邮箱自动识别账单" right={mail.pending().length ? `${mail.pending().length} 笔待确认` : ""} onPress={() => nav.push({ name: "mail" })} />
-        <ListRow testID="go-data" icon="💾" title="导入 / 导出" subtitle="CSV、备份与恢复" onPress={() => nav.push({ name: "data" })} />
+      <Card flush class="overflow-hidden">
+        <ListRow
+          testID="go-mail"
+          icon="mail"
+          title="邮件导入"
+          subtitle="从邮箱自动识别账单"
+          right={mail.pending().length ? <Badge tone="primary" label={`${mail.pending().length} 笔待确认`} /> : undefined}
+          onPress={() => props.app.open("mail")}
+        />
       </Card>
-      <Text class="text-center text-xs text-muted-foreground">{`autoledger · 共 ${store.entries().length} 笔记录 · ${store.accounts().length} 个账户`}</Text>
+      <Text class="text-center text-xs text-muted-foreground">{`autoledger · 共 ${store.entries().length} 笔记录 · ${store.accounts().length} 个账户 · 导入导出请用电脑端`}</Text>
     </View>
   );
 }
@@ -51,7 +58,7 @@ function CategoryEditor(props: { app: AppCtx; category: Category | null; kind: K
   const { store } = props.app;
   const c = props.category;
   const name = signal(c?.name ?? "");
-  const icon = signal(c?.icon ?? "📦");
+  const icon = signal<string>(resolveIcon(c?.icon));
   const error = signal("");
   const save = () => {
     const err = store.saveCategory(c?.name ?? null, { name: name(), icon: icon(), kind: props.kind, archived: c?.archived ?? false });
@@ -59,19 +66,32 @@ function CategoryEditor(props: { app: AppCtx; category: Category | null; kind: K
     props.onDone();
   };
   return (
-    <View class="gap-2 rounded-lg bg-muted/40 p-3">
-      <View class="flex-row gap-2">
-        <Input testID="cat-icon" value={icon()} maxLength={2} onChange={(e: { value: string }) => icon.set(e.value)} class={`w-14 text-center ${inputClass}`} />
-        <Input testID="cat-name" value={name()} placeholder="分类名" onChange={(e: { value: string }) => name.set(e.value)} onSubmit={save} class={`flex-1 ${inputClass}`} />
-      </View>
+    <View class="gap-4 border-t border-border bg-muted/40 px-4 py-4 first:border-t-0">
+      <Field label="名称" error={error() || undefined}>
+        <TextInput testID="cat-name" value={name()} placeholder="分类名" autoFocus onChange={(e) => name.set(e.value)} onSubmit={save} />
+      </Field>
+      <Field label="图标">
+        <View class="flex-row flex-wrap gap-1">
+          {CATEGORY_ICON_CHOICES.map((n) => (
+            <Pressable testID={`cat-icon-${n}`} accessibilityLabel={n} selected={icon() === n} onPress={() => icon.set(n)} class="rounded-full p-0.5">
+              <IconBadge icon={n} size="sm" tone={icon() === n ? (props.kind === "income" ? "income" : "primary") : "neutral"} />
+            </Pressable>
+          ))}
+        </View>
+      </Field>
       {() => (error() ? <Text testID="cat-error" class="text-sm text-destructive">{error()}</Text> : null)}
-      <View class="flex-row flex-wrap gap-2">
-        <SecondaryButton testID="cat-save" label="保存" onPress={save} />
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Button variant="primary" size="sm" testID="cat-save" label="保存" onPress={save} />
+        <Button variant="ghost" size="sm" label="取消" onPress={props.onDone} />
         {c ? (
           <>
-            <SecondaryButton label="上移" onPress={() => store.moveCategory(props.kind, c.name, -1)} />
-            <SecondaryButton label="下移" onPress={() => store.moveCategory(props.kind, c.name, 1)} />
-            <SecondaryButton
+            <View class="flex-1" />
+            <IconButton icon="arrow-up" size="sm" variant="outline" accessibilityLabel="上移" onPress={() => store.moveCategory(props.kind, c.name, -1)} />
+            <IconButton icon="arrow-down" size="sm" variant="outline" accessibilityLabel="下移" onPress={() => store.moveCategory(props.kind, c.name, 1)} />
+            <Button
+              variant="outline"
+              size="sm"
+              icon="eye-off"
               testID="cat-archive"
               label={c.archived ? "取消隐藏" : "隐藏"}
               onPress={() => {
@@ -79,9 +99,11 @@ function CategoryEditor(props: { app: AppCtx; category: Category | null; kind: K
                 props.onDone();
               }}
             />
-            <SecondaryButton
+            <Button
+              variant="danger"
+              size="sm"
+              icon="trash-2"
               testID="cat-delete"
-              danger
               label="删除"
               onPress={() => {
                 if (store.deleteCategory(props.kind, c.name)) props.onDone();
@@ -90,7 +112,6 @@ function CategoryEditor(props: { app: AppCtx; category: Category | null; kind: K
             />
           </>
         ) : null}
-        <SecondaryButton label="取消" onPress={props.onDone} />
       </View>
     </View>
   );
@@ -109,16 +130,21 @@ export function CategoriesPage(props: { app: AppCtx }) {
   });
   return (
     <View class="gap-4">
-      <Segmented
-        testIDPrefix="cat-kind"
-        options={[{ value: "expense", label: "支出分类" }, { value: "income", label: "收入分类" }]}
-        value={kind()}
-        onChange={(k) => {
-          kind.set(k);
-          editing.set(null);
-        }}
-      />
-      <Card>
+      <View class="flex-row items-center gap-3">
+        <Segmented
+          testIDPrefix="cat-kind"
+          class="flex-1"
+          options={[{ value: "expense", label: "支出分类" }, { value: "income", label: "收入分类" }]}
+          value={kind()}
+          onChange={(k) => {
+            kind.set(k);
+            editing.set(null);
+          }}
+        />
+        <Button variant="primary" testID="add-category" icon="plus" label="添加分类" onPress={() => editing.set("+")} />
+      </View>
+      <Card flush class="overflow-hidden">
+        {() => (editing() === "+" ? <CategoryEditor app={props.app} category={null} kind={kind()} onDone={() => editing.set(null)} /> : null)}
         {() =>
           list().map((c) =>
             editing() === c.name ? (
@@ -127,22 +153,17 @@ export function CategoriesPage(props: { app: AppCtx }) {
               <ListRow
                 testID={`category-${c.name}`}
                 icon={c.icon}
-                title={c.archived ? `${c.name}（已隐藏）` : c.name}
+                iconTone={c.archived ? "neutral" : kind() === "income" ? "income" : "primary"}
+                title={c.name}
+                subtitle={c.archived ? "已隐藏" : undefined}
                 right={`${counts().get(c.name) ?? 0} 笔`}
                 onPress={() => editing.set(c.name)}
               />
             ),
           )
         }
-        {() =>
-          editing() === "+" ? (
-            <CategoryEditor app={props.app} category={null} kind={kind()} onDone={() => editing.set(null)} />
-          ) : (
-            <SecondaryButton testID="add-category" label="＋ 添加分类" onPress={() => editing.set("+")} />
-          )
-        }
       </Card>
-      <Text class="text-xs text-muted-foreground">改名会同步修改已有记录、预算和周期账单。有记录的分类不能删除，可以隐藏。</Text>
+      <Text class="px-1 text-xs text-muted-foreground">改名会同步修改已有记录、预算和周期账单。有记录的分类不能删除，可以隐藏。</Text>
     </View>
   );
 }
@@ -151,7 +172,7 @@ export function CategoriesPage(props: { app: AppCtx }) {
 
 function BudgetInput(props: { value: number; onChange: (cents: number) => void; testID: string }) {
   return (
-    <Input
+    <TextInput
       testID={props.testID}
       keyboardType="decimal-pad"
       placeholder="不设"
@@ -162,7 +183,7 @@ function BudgetInput(props: { value: number; onChange: (cents: number) => void; 
         const c = parseAmount(t);
         if (c !== null) props.onChange(c);
       }}
-      class={`w-28 text-right ${inputClass}`}
+      class="w-28" align="right"
     />
   );
 }
@@ -184,7 +205,7 @@ export function BudgetPage(props: { app: AppCtx }) {
           const l = lineOf(null);
           return l ? (
             <View class="gap-1">
-              <ProgressBar ratio={l.ratio} />
+              <ProgressBar budget ratio={l.ratio} />
               <Text class="text-xs text-muted-foreground">{`已用 ${formatCents(l.spent)} · ${l.spent > l.budget ? `超支 ${formatCents(l.spent - l.budget)}` : `剩余 ${formatCents(l.budget - l.spent)}`}`}</Text>
             </View>
           ) : null;
@@ -193,10 +214,10 @@ export function BudgetPage(props: { app: AppCtx }) {
       <Card title="分类预算">
         {/* 列表不随预算变化重建，否则正在输入的框会被替换 */}
         {untracked(() => store.activeCategories("expense")).map((c) => (
-          <View class="gap-1 border-t border-border pt-2">
+          <View class="gap-2 border-t border-border pt-3">
             <View class="flex-row items-center gap-2">
-              <Text class="text-lg">{c.icon}</Text>
-              <Text class="flex-1 text-sm text-foreground">{c.name}</Text>
+              <IconBadge icon={c.icon} size="sm" />
+              <Text class="flex-1 text-sm font-medium text-foreground">{c.name}</Text>
               <BudgetInput
                 testID={`budget-${c.name}`}
                 value={untracked(() => budget().categories[c.name] ?? 0)}
@@ -212,7 +233,7 @@ export function BudgetPage(props: { app: AppCtx }) {
               const l = lineOf(c.name);
               return l ? (
                 <View class="gap-1">
-                  <ProgressBar ratio={l.ratio} />
+                  <ProgressBar budget ratio={l.ratio} />
                   <Text class={l.ratio > 1 ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{`已用 ${formatCents(l.spent)} / ${formatCents(l.budget)}`}</Text>
                 </View>
               ) : null;
@@ -232,26 +253,31 @@ export function RecurringPage(props: { app: AppCtx }) {
   const { store, nav } = props.app;
   return (
     <View class="gap-4">
-      <Text class="text-sm text-muted-foreground">到了日期会自动记一笔（打开应用时补记错过的）。</Text>
-      <Card>
-        {() =>
-          store.book().recurring.length === 0 ? (
-            <Text class="text-sm text-muted-foreground">还没有周期账单</Text>
-          ) : (
-            store.book().recurring.map((r) => (
+      <View class="flex-row items-center gap-3">
+        <Text class="flex-1 px-1 text-sm text-muted-foreground">到了日期会自动记一笔，打开应用时补记错过的。</Text>
+        <Button variant="primary" testID="add-recurring" icon="plus" label="添加" onPress={() => nav.push({ name: "recurringEdit" })} />
+      </View>
+      {() =>
+        store.book().recurring.length === 0 ? (
+          <Card>
+            <Empty icon="repeat" title="还没有周期账单" hint="房租、订阅、工资可以设成每月自动记" />
+          </Card>
+        ) : (
+          <Card flush class="overflow-hidden">
+            {store.book().recurring.map((r) => (
               <ListRow
                 testID={`recurring-${r.id}`}
-                icon={r.kind === "transfer" ? "🔁" : store.categories().find((c) => c.kind === r.kind && c.name === r.category)?.icon ?? "📦"}
+                icon={categoryIcon(store.categories(), r.kind, r.category)}
+                iconTone={!r.enabled ? "neutral" : r.kind === "income" ? "income" : r.kind === "transfer" ? "neutral" : "primary"}
                 title={r.note || (r.kind === "transfer" ? `${store.accountName(r.accountId)} → ${store.accountName(r.toAccountId)}` : r.category)}
                 subtitle={`${freqLabel(r.frequency)} · 下次 ${r.nextDate}${r.enabled ? "" : " · 已暂停"}`}
                 right={<Text class={amountClass(r.kind, "text-sm")}>{signedAmount(r.kind, r.cents)}</Text>}
                 onPress={() => nav.push({ name: "recurringEdit", id: r.id })}
               />
-            ))
-          )
-        }
-        <SecondaryButton testID="add-recurring" label="＋ 添加周期账单" onPress={() => nav.push({ name: "recurringEdit" })} />
-      </Card>
+            ))}
+          </Card>
+        )
+      }
     </View>
   );
 }
@@ -299,9 +325,8 @@ export function RecurringEditPage(props: { app: AppCtx; id?: string }) {
         }}
       />
       {existing ? (
-        <SecondaryButton
+        <Button variant="danger"
           testID="delete-recurring"
-          danger
           label="删除周期账单（已记的记录保留）"
           onPress={() => {
             store.deleteRecurring(existing.id);

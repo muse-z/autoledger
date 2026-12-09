@@ -1,5 +1,6 @@
-import { type JSX, mount, Scroll, signal, Text, View } from "nsh";
-import { Button, createNavStack, NavPage, NavStack } from "nsh/base";
+import { type JSX, mount, platform, Scroll, signal, Text, View } from "nsh";
+import { createNavStack, NavPage, NavStack } from "nsh/base";
+import { titleBar, Window } from "nsh/desktop";
 import { type AppCtx, type Route, type Tab } from "./context";
 import { EMPTY_FILTER, monthOf, todayString } from "./ledger";
 import { createMailController, MailPage } from "./MailPage";
@@ -10,24 +11,33 @@ import { HomePage } from "./pages/Home";
 import { BudgetPage, CategoriesPage, MePage, RecurringEditPage, RecurringPage } from "./pages/Settings";
 import { StatsPage } from "./pages/Stats";
 import { createStore } from "./store";
-import { PageHeader } from "./ui";
+import { Badge, Button, Icon, IconButton, type IconName, PageHeader, Pressable, SELECT, enterFade } from "./ui";
 
-const TABS: { value: Tab; label: string; icon: string }[] = [
-  { value: "home", label: "明细", icon: "🧾" },
-  { value: "stats", label: "统计", icon: "📊" },
-  { value: "accounts", label: "账户", icon: "💳" },
-  { value: "me", label: "我的", icon: "⚙️" },
+// ---------- 标题 ----------
+
+const TAB_INFO: Record<Tab, { label: string; icon: IconName; hint?: string }> = {
+  home: { label: "明细", icon: "receipt", hint: "按天查看每一笔收支" },
+  stats: { label: "统计", icon: "chart-pie", hint: "分类构成与收支趋势" },
+  accounts: { label: "账户", icon: "wallet", hint: "余额、净资产与账户流水" },
+  me: { label: "我的", icon: "user" },
+  categories: { label: "分类", icon: "layout-grid", hint: "添加、改名、排序、隐藏分类" },
+  budget: { label: "预算", icon: "target", hint: "每月总预算与分类预算" },
+  recurring: { label: "周期账单", icon: "repeat", hint: "房租、订阅、工资等自动记账" },
+  mail: { label: "邮件导入", icon: "mail", hint: "从邮箱自动识别账单" },
+  data: { label: "导入导出", icon: "hard-drive-download", hint: "CSV、备份与恢复" },
+};
+
+const MOBILE_TABS: Tab[] = ["home", "stats", "accounts", "me"];
+const DESKTOP_GROUPS: { title: string; tabs: Tab[] }[] = [
+  { title: "账本", tabs: ["home", "stats", "accounts"] },
+  { title: "管理", tabs: ["categories", "budget", "recurring"] },
+  { title: "数据", tabs: ["mail", "data"] },
 ];
 
-const TITLES: Record<Route["name"], string> = {
-  tabs: "记账本",
-  edit: "记一笔",
-  account: "账户",
-  accountTx: "账户明细",
+const SUB_TITLES: Partial<Record<Route["name"], string>> = {
   categories: "分类管理",
   budget: "预算",
   recurring: "周期账单",
-  recurringEdit: "周期账单",
   mail: "邮件导入",
   data: "导入 / 导出",
 };
@@ -37,147 +47,290 @@ function routeTitle(app: AppCtx, r: Route): string {
   if (r.name === "account") return r.id ? "编辑账户" : "添加账户";
   if (r.name === "accountTx") return app.store.accountName(r.id);
   if (r.name === "recurringEdit") return r.id ? "编辑周期账单" : "添加周期账单";
-  return TITLES[r.name];
+  return SUB_TITLES[r.name] ?? "记账本";
 }
 
-function SubPage(props: { app: AppCtx; route: Route; children?: JSX.Element }) {
+// ---------- 页面内容（两端共用） ----------
+
+function tabContent(app: AppCtx, tab: Tab): JSX.Element {
+  switch (tab) {
+    case "home":
+      return <HomePage app={app} />;
+    case "stats":
+      return <StatsPage app={app} />;
+    case "accounts":
+      return <AccountsPage app={app} />;
+    case "categories":
+      return <CategoriesPage app={app} />;
+    case "budget":
+      return <BudgetPage app={app} />;
+    case "recurring":
+      return <RecurringPage app={app} />;
+    case "mail":
+      return <MailPage mail={app.mail} onEdit={(c) => app.nav.push(mailDraftRoute(c))} />;
+    case "data":
+      return <DataPage app={app} />;
+    default:
+      return <MePage app={app} />;
+  }
+}
+
+function mailDraftRoute(c: Parameters<NonNullable<Parameters<typeof MailPage>[0]["onEdit"]>>[0]): Route {
+  return {
+    name: "edit",
+    mailKey: c.key,
+    draft: { kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
+  };
+}
+
+function routeContent(app: AppCtx, route: Route): JSX.Element {
+  switch (route.name) {
+    case "edit":
+      return <EditEntryPage app={app} id={route.id} kind={route.kind} accountId={route.accountId} draft={route.draft} mailKey={route.mailKey} />;
+    case "account":
+      return <AccountEditPage app={app} id={route.id} />;
+    case "accountTx":
+      return <AccountTxPage app={app} id={route.id} />;
+    case "recurringEdit":
+      return <RecurringEditPage app={app} id={route.id} />;
+    case "tabs":
+      return null;
+    default:
+      return tabContent(app, route.name);
+  }
+}
+
+// ---------- 电脑端 ----------
+
+function SidebarItem(props: { app: AppCtx; tab: Tab }) {
+  const info = TAB_INFO[props.tab];
+  const selected = () => props.app.tab() === props.tab;
+  const count = () => (props.tab === "mail" ? props.app.mail.pending().length : 0);
+  return (
+    <Pressable
+      testID={`nav-${props.tab}`}
+      accessibilityLabel={info.label}
+      selected={selected()}
+      onPress={() => props.app.open(props.tab)}
+      class="h-9 flex-row items-center gap-2.5 rounded-(--radius-inner) px-2.5"
+    >
+      <Icon name={info.icon} size="sm" tone={selected() ? "primary" : "sidebar-foreground"} />
+      <Text class="flex-1 text-sm text-sidebar-foreground group-selected:font-semibold group-selected:text-sidebar-accent-foreground">{info.label}</Text>
+      {count() ? <Badge label={String(count())} tone="primary" /> : null}
+    </Pressable>
+  );
+}
+
+function Sidebar(props: { app: AppCtx }) {
+  const { app } = props;
+  return (
+    <View class="w-56 gap-4 border-r border-sidebar-border bg-sidebar px-3 pb-3">
+      {/* 标题栏区域：系统窗口按钮在左上角，这一行可拖动窗口 */}
+      <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center gap-2.5 px-1.5" style={{ paddingLeft: Math.max(6, titleBar().left) }}>
+        <View class="size-8 items-center justify-center rounded-(--radius-inner) bg-primary">
+          <Icon name="wallet" size="sm" tone="primary-foreground" />
+        </View>
+        <View>
+          <Text class="text-sm font-semibold text-foreground">记账本</Text>
+          <Text class="text-xs text-muted-foreground">autoledger</Text>
+        </View>
+      </View>
+      <Button testID="fab-add" variant="primary" icon="plus" label="记一笔" onPress={() => app.nav.push({ name: "edit" })} />
+      <View class="flex-1 gap-4">
+        {DESKTOP_GROUPS.map((g) => (
+          <View class="gap-0.5">
+            <Text class="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{g.title}</Text>
+            {g.tabs.map((t) => (
+              <SidebarItem app={app} tab={t} />
+            ))}
+          </View>
+        ))}
+      </View>
+      <Text class="px-1.5 text-xs text-muted-foreground">{`${app.store.entries().length} 笔记录 · ${app.store.accounts().length} 个账户`}</Text>
+    </View>
+  );
+}
+
+/** 电脑端栏目页：标题栏 + 滚动内容。 */
+function DesktopSection(props: { app: AppCtx }) {
+  return (
+    <NavPage title="记账本" headerVisible={false}>
+      <View class="flex-1 bg-background">
+        {() => {
+          const tab = props.app.tab();
+          const info = TAB_INFO[tab];
+          const fade = enterFade();
+          return (
+            <View class="flex-1" style={fade.style}>
+              <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center gap-3 border-b border-border px-6">
+                <Text role="header" class="text-lg font-semibold text-foreground">{info.label}</Text>
+                {info.hint ? <Text class="text-sm text-muted-foreground">{info.hint}</Text> : null}
+              </View>
+              <Scroll class="flex-1" contentClass="gap-5 p-6">
+                {tabContent(props.app, tab)}
+              </Scroll>
+            </View>
+          );
+        }}
+      </View>
+    </NavPage>
+  );
+}
+
+/** 电脑端二级页：返回 + 标题，内容限宽居中。 */
+function DesktopSubPage(props: { app: AppCtx; route: Route }) {
+  const title = routeTitle(props.app, props.route);
+  return (
+    <NavPage title={title} headerVisible={false}>
+      <View class="flex-1 bg-background">
+        <View desktop={{ windowDrag: true }} class="h-14 flex-row items-center gap-2 border-b border-border px-4">
+          <IconButton testID="back" icon="chevron-left" accessibilityLabel="返回" size="sm" onPress={() => props.app.nav.pop()} />
+          <Text role="header" class="text-lg font-semibold text-foreground">{title}</Text>
+        </View>
+        <Scroll class="flex-1" contentClass="items-center p-6">
+          <View class="w-full max-w-2xl gap-5">{routeContent(props.app, props.route)}</View>
+        </Scroll>
+      </View>
+    </NavPage>
+  );
+}
+
+function DesktopShell(props: { app: AppCtx }) {
+  return (
+    <View class="flex-1 flex-row bg-background">
+      <Sidebar app={props.app} />
+      <NavStack state={props.app.nav} class="flex-1 bg-background">
+        {(route) => (route.name === "tabs" ? <DesktopSection app={props.app} /> : <DesktopSubPage app={props.app} route={route} />)}
+      </NavStack>
+    </View>
+  );
+}
+
+// ---------- 手机端 ----------
+
+function MobileTabBar(props: { app: AppCtx }) {
+  const { app } = props;
+  return (
+    <View class="flex-row border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
+      {MOBILE_TABS.map((t) => {
+        const info = TAB_INFO[t];
+        const selected = () => app.tab() === t;
+        return (
+          <Pressable
+            testID={`tab-${t}`}
+            accessibilityLabel={info.label}
+            selected={selected()}
+            onPress={() => app.tab.set(t)}
+            selectedLook="none"
+            class="flex-1 items-center gap-1 pt-2 pb-1.5"
+          >
+            <Icon name={info.icon} size="md" tone={selected() ? "primary" : "muted-foreground"} />
+            <View class="flex-row items-center gap-1">
+              <Text class={`text-xs ${SELECT} text-muted-foreground group-selected:font-semibold group-selected:text-primary`}>{info.label}</Text>
+              {t === "me" && app.mail.pending().length ? <Badge tone="primary" label={String(app.mail.pending().length)} /> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function MobileTabs(props: { app: AppCtx }) {
+  const { app } = props;
+  return (
+    <NavPage title="记账本" headerVisible={false}>
+      <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+        <Scroll class="flex-1" contentClass="gap-4 px-4 pt-3 pb-28">
+          {() => {
+            const tab = app.tab();
+            const fade = enterFade();
+            return (
+              <View class="gap-4" style={fade.style}>
+                {tab !== "home" ? <Text role="header" class="px-1 pt-1 text-2xl font-bold text-foreground">{TAB_INFO[tab].label}</Text> : null}
+                {tabContent(app, tab)}
+              </View>
+            );
+          }}
+        </Scroll>
+        {() =>
+          app.tab() === "home" ? (
+            <View class="absolute bottom-24 right-5 rounded-full shadow-lg">
+              <IconButton testID="fab-add" icon="plus" variant="primary" size="xl" round accessibilityLabel="记一笔" onPress={() => app.nav.push({ name: "edit" })} />
+            </View>
+          ) : null
+        }
+        <MobileTabBar app={app} />
+      </View>
+    </NavPage>
+  );
+}
+
+function MobileSubPage(props: { app: AppCtx; route: Route }) {
   const title = routeTitle(props.app, props.route);
   return (
     <NavPage title={title} header={<PageHeader title={title} onBack={() => props.app.nav.pop()} />}>
       <View class="flex-1 bg-background pb-[env(safe-area-inset-bottom)]">
         <Scroll class="flex-1" contentClass="gap-4 p-4">
-          {props.children}
+          {routeContent(props.app, props.route)}
         </Scroll>
       </View>
     </NavPage>
   );
 }
 
-function TabsPage(props: { app: AppCtx }) {
-  const { tab, nav } = props.app;
+function MobileShell(props: { app: AppCtx }) {
   return (
-    <NavPage title="记账本" headerVisible={false}>
-      <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-        <Scroll class="flex-1" contentClass="gap-4 p-4 pb-24">
-          {() => {
-            switch (tab()) {
-              case "home":
-                return <HomePage app={props.app} />;
-              case "stats":
-                return <StatsPage app={props.app} />;
-              case "accounts":
-                return <AccountsPage app={props.app} />;
-              default:
-                return <MePage app={props.app} />;
-            }
-          }}
-        </Scroll>
-        {() =>
-          tab() === "home" ? (
-            <Button
-              testID="fab-add"
-              accessibilityLabel="记一笔"
-              onPress={() => nav.push({ name: "edit" })}
-              class="absolute bottom-24 right-5 size-14 items-center justify-center rounded-full bg-primary shadow-lg active:bg-primary/90"
-            >
-              <Text class="text-3xl text-primary-foreground">＋</Text>
-            </Button>
-          ) : null
-        }
-        <View class="flex-row border-t border-border bg-background pb-[env(safe-area-inset-bottom)]">
-          {TABS.map((t) => (
-            <Button testID={`tab-${t.value}`} selected={tab() === t.value} onPress={() => tab.set(t.value)} class="group flex-1 items-center gap-0.5 py-2 active:bg-accent">
-              <Text class="text-xl opacity-50 group-selected:opacity-100">{t.icon}</Text>
-              <Text class="text-xs text-muted-foreground group-selected:font-semibold group-selected:text-foreground">
-                {t.value === "me" && props.app.mail.pending().length ? `${t.label}·${props.app.mail.pending().length}` : t.label}
-              </Text>
-            </Button>
-          ))}
-        </View>
-      </View>
-    </NavPage>
+    <NavStack state={props.app.nav} class="flex-1 bg-background">
+      {(route) => (route.name === "tabs" ? <MobileTabs app={props.app} /> : <MobileSubPage app={props.app} route={route} />)}
+    </NavStack>
   );
 }
+
+// ---------- 根 ----------
 
 function App() {
   const store = createStore();
   const nav = createNavStack<Route>([{ name: "tabs" }]);
   const mail = createMailController({ entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
-  const app: AppCtx = { store, nav, mail, tab: signal<Tab>("home"), month: signal(monthOf(todayString())), filter: signal(EMPTY_FILTER) };
-
-  return (
-    <NavStack state={nav} class="flex-1 bg-background">
-      {(route) => {
-        switch (route.name) {
-          case "tabs":
-            return <TabsPage app={app} />;
-          case "edit":
-            return (
-              <SubPage app={app} route={route}>
-                <EditEntryPage app={app} id={route.id} kind={route.kind} accountId={route.accountId} draft={route.draft} mailKey={route.mailKey} />
-              </SubPage>
-            );
-          case "account":
-            return (
-              <SubPage app={app} route={route}>
-                <AccountEditPage app={app} id={route.id} />
-              </SubPage>
-            );
-          case "accountTx":
-            return (
-              <SubPage app={app} route={route}>
-                <AccountTxPage app={app} id={route.id} />
-              </SubPage>
-            );
-          case "categories":
-            return (
-              <SubPage app={app} route={route}>
-                <CategoriesPage app={app} />
-              </SubPage>
-            );
-          case "budget":
-            return (
-              <SubPage app={app} route={route}>
-                <BudgetPage app={app} />
-              </SubPage>
-            );
-          case "recurring":
-            return (
-              <SubPage app={app} route={route}>
-                <RecurringPage app={app} />
-              </SubPage>
-            );
-          case "recurringEdit":
-            return (
-              <SubPage app={app} route={route}>
-                <RecurringEditPage app={app} id={route.id} />
-              </SubPage>
-            );
-          case "mail":
-            return (
-              <SubPage app={app} route={route}>
-                <MailPage
-                  mail={mail}
-                  onEdit={(c) =>
-                    nav.push({
-                      name: "edit",
-                      mailKey: c.key,
-                      draft: { kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
-                    })
-                  }
-                />
-              </SubPage>
-            );
-          case "data":
-            return (
-              <SubPage app={app} route={route}>
-                <DataPage app={app} />
-              </SubPage>
-            );
-        }
-      }}
-    </NavStack>
-  );
+  const desktop = platform.desktop;
+  const tab = signal<Tab>("home");
+  const app: AppCtx = {
+    store,
+    nav,
+    mail,
+    tab,
+    month: signal(monthOf(todayString())),
+    filter: signal(EMPTY_FILTER),
+    desktop,
+    open: (t) => {
+      if (desktop) {
+        nav.popToRoot();
+        tab.set(t);
+      } else if (t === "home" || t === "stats" || t === "accounts" || t === "me") {
+        tab.set(t);
+      } else {
+        nav.push({ name: t });
+      }
+    },
+  };
+  return desktop ? <DesktopShell app={app} /> : <MobileShell app={app} />;
 }
 
-mount(App);
+mount(() =>
+  platform.desktop ? (
+    <Window
+      id="main"
+      title="记账本"
+      defaultSize={{ width: 1320, height: 820 }}
+      minSize={{ width: 960, height: 620 }}
+      restoreBounds
+      titleBar={{ style: "hidden", height: 56 }}
+    >
+      <App />
+    </Window>
+  ) : (
+    <App />
+  ),
+);
+

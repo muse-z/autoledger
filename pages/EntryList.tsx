@@ -1,70 +1,128 @@
 import { Text, View } from "nsh";
-import { Button } from "nsh/base";
 import { type AppCtx } from "../context";
 import { categoryIcon, dayLabel, type Entry, formatCents, groupByDay } from "../ledger";
-import { amountClass, signedAmount } from "../ui";
+import { amountClass, Card, Empty, enterUp, Icon, IconBadge, Pressable, signedAmount } from "../ui";
 
-/** 按天分组的账目列表；点一行进入编辑。 */
-export function EntryList(props: { app: AppCtx; entries: Entry[]; empty?: string }) {
+/** 按天分组的账目列表；点一行进入编辑。电脑端是表格。 */
+export function EntryList(props: { app: AppCtx; entries: Entry[]; empty?: string; emptyHint?: string }) {
   // 在函数里读 props.entries，列表才会随数据变化重建。
   return (
     <View>
       {() => {
         const entries = props.entries;
-        const empty = props.empty;
-        return <EntryGroups app={props.app} entries={entries} empty={empty} />;
+        if (!entries.length) return <Empty icon="receipt" title={props.empty ?? "还没有记录"} hint={props.emptyHint} />;
+        return props.app.desktop ? <EntryTable app={props.app} entries={entries} /> : <EntryGroups app={props.app} entries={entries} />;
       }}
     </View>
   );
 }
 
-function EntryGroups(props: { app: AppCtx; entries: Entry[]; empty?: string }) {
+function titleOf(app: AppCtx, e: Entry): string {
+  return e.kind === "transfer" ? `${app.store.accountName(e.accountId)} → ${app.store.accountName(e.toAccountId)}` : e.category;
+}
+
+function Marks(props: { e: Entry }) {
+  return (
+    <>
+      {props.e.source ? <Icon name="mail" size="xs" tone="muted-foreground" /> : null}
+      {props.e.recurringId ? <Icon name="repeat" size="xs" tone="muted-foreground" /> : null}
+    </>
+  );
+}
+
+// ---------- 手机端：按天分组 ----------
+
+function EntryGroups(props: { app: AppCtx; entries: Entry[] }) {
   const { store, nav } = props.app;
   const groups = groupByDay(props.entries);
-  if (!groups.length) {
-    return (
-      <View class="items-center gap-2 py-10">
-        <Text class="text-3xl">🧾</Text>
-        <Text class="text-sm text-muted-foreground">{props.empty ?? "还没有记录"}</Text>
-      </View>
-    );
-  }
   return (
-    <View class="gap-3">
-      {groups.map((g) => (
-        <View class="overflow-hidden rounded-(--radius) border border-border bg-card">
-          <View class="flex-row items-center justify-between bg-muted/50 px-4 py-2">
-            <Text class="text-sm font-medium text-foreground">{dayLabel(g.date)}</Text>
-            <Text class="text-xs text-muted-foreground">
-              {[g.expense ? `支 ${formatCents(g.expense)}` : "", g.income ? `收 ${formatCents(g.income)}` : ""].filter(Boolean).join("  ")}
-            </Text>
+    <View class="gap-4">
+      {groups.map((g, gi) => {
+        const m = enterUp(gi);
+        return (
+          <View class="gap-2" style={m.style}>
+            <View class="flex-row items-center justify-between px-1">
+              <Text class="text-xs font-medium text-muted-foreground">{dayLabel(g.date)}</Text>
+              <Text class="text-xs tabular-nums text-muted-foreground">
+                {[g.expense ? `支 ${formatCents(g.expense)}` : "", g.income ? `收 ${formatCents(g.income)}` : ""].filter(Boolean).join("   ")}
+              </Text>
+            </View>
+            <Card flush class="overflow-hidden">
+              {g.entries.map((e) => {
+                const title = titleOf(props.app, e);
+                const sub = [e.kind === "transfer" ? "转账" : store.accountName(e.accountId), e.note, ...e.tags.map((t) => `#${t}`)].filter(Boolean).join(" · ");
+                return (
+                  <Pressable
+                    testID={`entry-${e.id}`}
+                    accessibilityLabel={`${title} ${formatCents(e.cents)}`}
+                    onPress={() => nav.push({ name: "edit", id: e.id })}
+                    class="flex-row items-center gap-3 border-t border-border px-4 py-3 first:border-t-0"
+                  >
+                    <IconBadge icon={categoryIcon(store.categories(), e.kind, e.category)} tone={e.kind === "income" ? "income" : e.kind === "transfer" ? "neutral" : "primary"} />
+                    <View class="flex-1 gap-0.5">
+                      <Text class="text-sm font-medium text-foreground line-clamp-1">{title}</Text>
+                      <View class="flex-row items-center gap-1">
+                        <Text class="shrink text-xs text-muted-foreground line-clamp-1">{sub}</Text>
+                        <Marks e={e} />
+                      </View>
+                    </View>
+                    <Text class={amountClass(e.kind, "text-base")}>{signedAmount(e.kind, e.cents)}</Text>
+                  </Pressable>
+                );
+              })}
+            </Card>
           </View>
-          {g.entries.map((e) => {
-            const cats = store.categories();
-            const title = e.kind === "transfer" ? `${store.accountName(e.accountId)} → ${store.accountName(e.toAccountId)}` : e.category;
-            const sub = [e.kind === "transfer" ? "转账" : store.accountName(e.accountId), e.note, ...e.tags.map((t) => `#${t}`), e.source ? "📧" : "", e.recurringId ? "🔁" : ""]
-              .filter(Boolean)
-              .join(" · ");
-            return (
-              <Button
-                testID={`entry-${e.id}`}
-                accessibilityLabel={`${title} ${formatCents(e.cents)}`}
-                onPress={() => nav.push({ name: "edit", id: e.id })}
-                class="flex-row items-center gap-3 border-t border-border px-4 py-3 active:bg-accent"
-              >
-                <View class="size-9 items-center justify-center rounded-full bg-secondary">
-                  <Text class="text-lg">{categoryIcon(cats, e.kind, e.category)}</Text>
-                </View>
-                <View class="flex-1 gap-0.5">
-                  <Text class="text-base text-foreground">{title}</Text>
-                  <Text class="text-xs text-muted-foreground line-clamp-1">{sub}</Text>
-                </View>
-                <Text class={amountClass(e.kind)}>{signedAmount(e.kind, e.cents)}</Text>
-              </Button>
-            );
-          })}
-        </View>
-      ))}
+        );
+      })}
     </View>
+  );
+}
+
+// ---------- 电脑端：表格 ----------
+
+const COL = { date: "w-24", cat: "w-32", account: "w-28", amount: "w-28 items-end" } as const;
+
+function EntryTable(props: { app: AppCtx; entries: Entry[] }) {
+  const { store, nav } = props.app;
+  const groups = groupByDay(props.entries);
+  const m = enterUp();
+  return (
+    <Card flush class="overflow-hidden">
+      <View style={m.style}>
+        <View class="h-9 flex-row items-center gap-4 border-b border-border bg-muted/50 px-4">
+          <Text class={`${COL.date} text-xs font-medium text-muted-foreground`}>日期</Text>
+          <Text class={`${COL.cat} text-xs font-medium text-muted-foreground`}>分类</Text>
+          <Text class={`${COL.account} text-xs font-medium text-muted-foreground`}>账户</Text>
+          <Text class="min-w-20 flex-1 text-xs font-medium text-muted-foreground">备注</Text>
+          <Text class={`${COL.amount} text-right text-xs font-medium text-muted-foreground`}>金额</Text>
+        </View>
+        {groups.map((g) =>
+          g.entries.map((e, i) => (
+            <Pressable
+              testID={`entry-${e.id}`}
+              accessibilityLabel={`${titleOf(props.app, e)} ${formatCents(e.cents)}`}
+              onPress={() => nav.push({ name: "edit", id: e.id })}
+              class={`h-11 flex-row items-center gap-4 px-4 ${i === 0 ? "border-t border-border first:border-t-0" : ""}`}
+            >
+              <Text class={`${COL.date} text-xs tabular-nums text-foreground`}>{i === 0 ? dayLabel(g.date) : ""}</Text>
+              <View class={`${COL.cat} flex-row items-center gap-2`}>
+                <IconBadge size="sm" icon={categoryIcon(store.categories(), e.kind, e.category)} tone={e.kind === "income" ? "income" : e.kind === "transfer" ? "neutral" : "primary"} />
+                <Text class="shrink text-sm text-foreground line-clamp-1">{e.kind === "transfer" ? "转账" : e.category}</Text>
+              </View>
+              <Text class={`${COL.account} text-sm text-muted-foreground line-clamp-1`}>
+                {e.kind === "transfer" ? `${store.accountName(e.accountId)} → ${store.accountName(e.toAccountId)}` : store.accountName(e.accountId)}
+              </Text>
+              <View class="min-w-20 flex-1 flex-row items-center gap-1.5">
+                <Text class="shrink text-sm text-muted-foreground line-clamp-1">{[e.note, ...e.tags.map((t) => `#${t}`)].filter(Boolean).join("  ")}</Text>
+                <Marks e={e} />
+              </View>
+              <View class={COL.amount}>
+                <Text class={amountClass(e.kind)}>{signedAmount(e.kind, e.cents)}</Text>
+              </View>
+            </Pressable>
+          )),
+        )}
+      </View>
+    </Card>
   );
 }

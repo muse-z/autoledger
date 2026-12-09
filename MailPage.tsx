@@ -1,5 +1,4 @@
 import { type Accessor, computed, type JSX, signal, Storage, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { Mail } from "mail-native";
 import { CATEGORIES, type Entry, formatCents, type Kind, newId, todayString } from "./ledger";
 import { type Account } from "./ledger";
@@ -21,7 +20,7 @@ import {
   sinceDate,
   splitList,
 } from "./mail";
-import { Card, Chip, inputClass, PrimaryButton, SecondaryButton } from "./ui";
+import { Button, Card, Chip, TextInput } from "./ui";
 
 export interface MailController {
   settings: Accessor<MailSettings>;
@@ -267,11 +266,11 @@ function RuleEditor(props: { id: string; mail: MailController }) {
   return (
     <View class="gap-2 border-t border-border pt-3">
       <View class="flex-row items-center gap-2">
-        <Input
+        <TextInput
           testID={`rule-name-${props.id}`}
           defaultValue={initial.name}
           onChange={(e: { value: string }) => m.updateRule(props.id, { name: e.value })}
-          class={`flex-1 ${inputClass}`}
+          class="flex-1"
         />
         <Chip
           testID={`rule-enabled-${props.id}`}
@@ -281,21 +280,19 @@ function RuleEditor(props: { id: string; mail: MailController }) {
         />
       </View>
       <Field label="发件人包含（逗号分隔，留空不限）">
-        <Input
+        <TextInput
           testID={`rule-senders-${props.id}`}
           defaultValue={initial.senders.join(", ")}
           placeholder="例如 cmbchina.com, 95555"
           onChange={(e: { value: string }) => m.updateRule(props.id, { senders: splitList(e.value) })}
-          class={inputClass}
         />
       </Field>
       <Field label="主题或正文包含（逗号分隔，留空不限）">
-        <Input
+        <TextInput
           testID={`rule-keywords-${props.id}`}
           defaultValue={initial.keywords.join(", ")}
           placeholder="例如 消费, 交易提醒"
           onChange={(e: { value: string }) => m.updateRule(props.id, { keywords: splitList(e.value) })}
-          class={inputClass}
         />
       </Field>
       <View class="flex-row flex-wrap items-center gap-2">
@@ -310,7 +307,7 @@ function RuleEditor(props: { id: string; mail: MailController }) {
           ))}
         </View>
       </Field>
-      <SecondaryButton label="删除这条规则" danger onPress={() => m.removeRule(props.id)} />
+      <Button variant="danger" label="删除这条规则" onPress={() => m.removeRule(props.id)} />
     </View>
   );
 }
@@ -326,7 +323,7 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
             <Text class="text-sm text-muted-foreground">没有待确认的账目</Text>
           ) : (
             <>
-              <SecondaryButton testID="accept-all" label={`全部入账（${m.pending().length} 笔）`} onPress={m.acceptAll} />
+              <Button variant="outline" testID="accept-all" label={`全部入账（${m.pending().length} 笔）`} onPress={m.acceptAll} />
               {m.pending().map((c) => (
                 <View class="gap-1 border-t border-border pt-3">
                   <View class="flex-row items-center gap-3">
@@ -340,9 +337,9 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
                   </View>
                   <Text class="text-xs text-muted-foreground line-clamp-1">{`${c.from} — ${c.subject}`}</Text>
                   <View class="flex-row gap-2">
-                    <SecondaryButton label="入账" testID={`accept-${c.key}`} onPress={() => m.accept(c.key)} />
-                    {props.onEdit ? <SecondaryButton label="修改后入账" testID={`edit-${c.key}`} onPress={() => props.onEdit!(c)} /> : null}
-                    <SecondaryButton label="忽略" testID={`dismiss-${c.key}`} onPress={() => m.dismiss(c.key)} />
+                    <Button variant="outline" label="入账" testID={`accept-${c.key}`} onPress={() => m.accept(c.key)} />
+                    {props.onEdit ? <Button variant="outline" label="修改后入账" testID={`edit-${c.key}`} onPress={() => props.onEdit!(c)} /> : null}
+                    <Button variant="outline" label="忽略" testID={`dismiss-${c.key}`} onPress={() => m.dismiss(c.key)} />
                   </View>
                 </View>
               ))}
@@ -368,7 +365,7 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
         </View>
         <View class="flex-row items-center gap-2">
           <Text class="text-sm text-foreground">首次拉取最近</Text>
-          <Input
+          <TextInput
             testID="days"
             keyboardType="number-pad"
             value={String(s().days)}
@@ -376,11 +373,11 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
               const n = Number.parseInt(e.value, 10);
               if (n > 0 && n <= 365) m.updateSettings((x) => ({ ...x, days: n }));
             }}
-            class={`w-16 ${inputClass}`}
+            class="w-16"
           />
           <Text class="text-sm text-foreground">天的邮件</Text>
         </View>
-        <PrimaryButton testID="fetch" label={m.busy() ? "处理中…" : "立即拉取"} busy={m.busy()} disabled={m.busy()} onPress={() => void m.fetchNow()} />
+        <Button variant="primary" testID="fetch" label={m.busy() ? "处理中…" : "立即拉取"} busy={m.busy()} disabled={m.busy()} onPress={() => void m.fetchNow()} />
         {() => (m.status() ? <Text testID="mail-status" class="text-sm text-muted-foreground">{m.status()}</Text> : null)}
         {() => (m.error() ? <Text testID="mail-error" class="text-sm text-destructive">{m.error()}</Text> : null)}
         {() =>
@@ -399,12 +396,12 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
         <View class="flex-row gap-2">
           <View class="flex-1">
             <Field label="IMAP 服务器">
-              <Input testID="host" value={s().account.host} autoCapitalize="none" autoCorrect={false} onChange={(e: { value: string }) => m.updateAccount({ host: e.value })} class={inputClass} />
+              <TextInput testID="host" value={s().account.host} autoCapitalize="none" autoCorrect={false} onChange={(e: { value: string }) => m.updateAccount({ host: e.value })} />
             </Field>
           </View>
           <View class="w-20">
             <Field label="端口">
-              <Input
+              <TextInput
                 testID="port"
                 keyboardType="number-pad"
                 value={String(s().account.port)}
@@ -412,24 +409,23 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
                   const n = Number.parseInt(e.value, 10);
                   if (n > 0 && n < 65536) m.updateAccount({ port: n });
                 }}
-                class={inputClass}
               />
             </Field>
           </View>
         </View>
         <Field label="邮箱账号">
-          <Input testID="user" value={s().account.user} placeholder="you@qq.com" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" onChange={(e: { value: string }) => m.updateAccount({ user: e.value })} class={inputClass} />
+          <TextInput testID="user" value={s().account.user} placeholder="you@qq.com" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" onChange={(e: { value: string }) => m.updateAccount({ user: e.value })} />
         </Field>
         <Field label="授权码">
-          <Input testID="password" value={s().account.password} masked autoComplete="off" placeholder="不是登录密码" onChange={(e: { value: string }) => m.updateAccount({ password: e.value })} class={inputClass} />
+          <TextInput testID="password" value={s().account.password} masked autoComplete="off" placeholder="不是登录密码" onChange={(e: { value: string }) => m.updateAccount({ password: e.value })} />
         </Field>
         <Field label="文件夹">
-          <Input testID="mailbox" value={s().account.mailbox} autoCapitalize="none" onChange={(e: { value: string }) => m.updateAccount({ mailbox: e.value })} class={inputClass} />
+          <TextInput testID="mailbox" value={s().account.mailbox} autoCapitalize="none" onChange={(e: { value: string }) => m.updateAccount({ mailbox: e.value })} />
         </Field>
         <Text class="text-xs text-muted-foreground">
           QQ、163、126 邮箱要先在网页版「设置 → 账户」里开启 IMAP 服务并生成授权码，这里填授权码；Gmail 和 iCloud 填应用专用密码。授权码只保存在本机。拉取用只读方式，不会把邮件标成已读。
         </Text>
-        <SecondaryButton testID="test-connection" label="测试连接" disabled={m.busy()} onPress={() => void m.testConnection()} />
+        <Button variant="outline" testID="test-connection" label="测试连接" disabled={m.busy()} onPress={() => void m.testConnection()} />
       </Card>
 
       <Card title="过滤规则">
@@ -438,8 +434,8 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
         </Text>
         {() => m.ruleIds().map((id) => <RuleEditor id={id} mail={m} />)}
         <View class="flex-row gap-2">
-          <SecondaryButton testID="add-rule" label="添加规则" onPress={m.addRule} />
-          <SecondaryButton testID="reset-rules" label="恢复默认规则" onPress={m.resetRules} />
+          <Button variant="outline" testID="add-rule" label="添加规则" onPress={m.addRule} />
+          <Button variant="outline" testID="reset-rules" label="恢复默认规则" onPress={m.resetRules} />
         </View>
       </Card>
     </>

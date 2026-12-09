@@ -1,8 +1,7 @@
 import { computed, type JSX, signal, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
 import { type AppCtx } from "../context";
-import { addDays, centsToInput, DEFAULT_ACCOUNT_ID, type Entry, isDate, type Kind, parseAmount, parseTags, todayString, type TxKind } from "../ledger";
-import { Card, Chip, Field, inputClass, PrimaryButton, Segmented } from "../ui";
+import { accountTypeIcon, addDays, centsToInput, DEFAULT_ACCOUNT_ID, type Entry, isDate, type Kind, parseAmount, parseTags, todayString, type TxKind } from "../ledger";
+import { Button, Card, Chip, Field, IconBadge, Pressable, resolveIcon, Segmented, TextInput } from "../ui";
 
 export interface FormValues {
   kind: TxKind;
@@ -96,78 +95,75 @@ export function EntryForm(props: {
   const accountChips = (selected: () => string, set: (id: string) => void, prefix: string) => (
     <View class="flex-row flex-wrap gap-2">
       {store.activeAccounts().map((a) => (
-        <Chip testID={`${prefix}-${a.id}`} label={a.name} selected={selected() === a.id} onPress={() => set(a.id)} />
+        <Chip testID={`${prefix}-${a.id}`} icon={resolveIcon(accountTypeIcon(a.type))} label={a.name} selected={selected() === a.id} onPress={() => set(a.id)} />
       ))}
     </View>
   );
 
   return (
-    <View class="gap-4">
-      <Card>
-        <Segmented testIDPrefix="kind" options={KINDS} value={kind()} onChange={setKind} />
-        <Input
+    <Card class="gap-5">
+      <Segmented testIDPrefix="kind" options={KINDS} value={kind()} onChange={setKind} />
+      <Field label="金额">
+        <TextInput
           testID="amount"
+          size="lg"
           placeholder="0.00"
           keyboardType="decimal-pad"
           autoFocus={!init.cents}
           value={amount()}
-          onChange={(e: { value: string }) => amount.set(e.value)}
+          onChange={(e) => amount.set(e.value)}
           onSubmit={() => submit(props.onSubmit, false)}
-          class="rounded-md border border-input bg-background px-3 py-3 text-3xl font-semibold text-foreground"
         />
-        {() =>
-          kind() === "transfer" ? (
-            <>
-              <Field label="从账户">{accountChips(accountId, (id) => accountId.set(id), "from")}</Field>
-              <Field label="到账户">{accountChips(toAccountId, (id) => toAccountId.set(id), "to")}</Field>
-            </>
-          ) : (
-            <>
-              <Field label="分类">
-                <View class="flex-row flex-wrap gap-2">
-                  {cats().map((c) => (
-                    <Button
-                      testID={`cat-${c.name}`}
-                      selected={category() === c.name}
-                      onPress={() => category.set(c.name)}
-                      class="group w-16 items-center gap-1 rounded-lg py-2 active:bg-accent selected:bg-secondary"
-                    >
-                      <Text class="text-2xl">{c.icon}</Text>
-                      <Text class="text-xs text-muted-foreground group-selected:font-semibold group-selected:text-foreground">{c.name}</Text>
-                    </Button>
-                  ))}
-                </View>
-              </Field>
-              <Field label="账户">{accountChips(accountId, (id) => accountId.set(id), "account")}</Field>
-            </>
-          )
-        }
-        <Field label={props.dateLabel ?? "日期"}>
-          <View class="flex-row items-center gap-2">
-            <Input testID="date" placeholder="YYYY-MM-DD" value={date()} onChange={(e: { value: string }) => date.set(e.value)} class={`w-36 ${inputClass}`} />
-            <Chip label="今天" selected={date() === todayString()} onPress={() => date.set(todayString())} />
-            <Chip label="昨天" selected={date() === addDays(todayString(), -1)} onPress={() => date.set(addDays(todayString(), -1))} />
-          </View>
-        </Field>
-        <Field label="备注">
-          <Input testID="note" placeholder="可选" value={note()} onChange={(e: { value: string }) => note.set(e.value)} class={inputClass} />
-        </Field>
-        <Field label="标签（空格分隔，如 #出差 #报销）">
-          <Input testID="tags" placeholder="可选" autoCapitalize="none" value={tags()} onChange={(e: { value: string }) => tags.set(e.value)} class={inputClass} />
-        </Field>
-        {props.extra}
-        {() => (error() ? <Text testID="form-error" class="text-sm text-destructive">{error()}</Text> : null)}
-        <View class="flex-row gap-2">
-          {props.onSubmitAgain ? (
-            <Button testID="save-again" onPress={() => submit(props.onSubmitAgain!, true)} class="items-center rounded-(--radius) border border-border px-4 py-3 active:bg-accent">
-              <Text class="text-base text-foreground">再记一笔</Text>
-            </Button>
-          ) : null}
-          <View class="flex-1">
-            <PrimaryButton testID="save" label={props.submitLabel ?? "保存"} onPress={() => submit(props.onSubmit, false)} />
-          </View>
+      </Field>
+      {() =>
+        kind() === "transfer" ? (
+          <>
+            <Field label="从账户">{accountChips(accountId, (id) => accountId.set(id), "from")}</Field>
+            <Field label="到账户">{accountChips(toAccountId, (id) => toAccountId.set(id), "to")}</Field>
+          </>
+        ) : (
+          <>
+            <Field label="分类">
+              <View class="flex-row flex-wrap gap-1">
+                {cats().map((c) => (
+                  <Pressable
+                    testID={`cat-${c.name}`}
+                    accessibilityLabel={c.name}
+                    selected={category() === c.name}
+                    onPress={() => category.set(c.name)}
+                    class="w-16 items-center gap-1.5 rounded-(--radius-inner) py-2"
+                  >
+                    <IconBadge icon={c.icon} tone={kind() === "income" ? "income" : category() === c.name ? "primary" : "neutral"} />
+                    <Text class="text-xs text-muted-foreground group-selected:font-semibold group-selected:text-foreground">{c.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </Field>
+            <Field label="账户">{accountChips(accountId, (id) => accountId.set(id), "account")}</Field>
+          </>
+        )
+      }
+      <Field label={props.dateLabel ?? "日期"}>
+        <View class="flex-row items-center gap-2">
+          <TextInput testID="date" placeholder="YYYY-MM-DD" value={date()} onChange={(e) => date.set(e.value)} class="w-36" />
+          <Chip label="今天" selected={date() === todayString()} onPress={() => date.set(todayString())} />
+          <Chip label="昨天" selected={date() === addDays(todayString(), -1)} onPress={() => date.set(addDays(todayString(), -1))} />
         </View>
-      </Card>
-    </View>
+      </Field>
+      <View class={props.app.desktop ? "flex-row gap-4" : "gap-5"}>
+        <Field label="备注" class="flex-1">
+          <TextInput testID="note" placeholder="可选" value={note()} onChange={(e) => note.set(e.value)} />
+        </Field>
+        <Field label="标签" hint="空格分隔，如 #出差 #报销" class="flex-1">
+          <TextInput testID="tags" placeholder="可选" autoCapitalize="none" value={tags()} onChange={(e) => tags.set(e.value)} />
+        </Field>
+      </View>
+      {props.extra}
+      {() => (error() ? <Text testID="form-error" class="text-sm text-destructive">{error()}</Text> : null)}
+      <View class="flex-row gap-2">
+        {props.onSubmitAgain ? <Button testID="save-again" variant="outline" size="lg" label="再记一笔" onPress={() => submit(props.onSubmitAgain!, true)} /> : null}
+        <Button testID="save" variant="primary" size="lg" label={props.submitLabel ?? "保存"} class="flex-1" onPress={() => submit(props.onSubmit, false)} />
+      </View>
+    </Card>
   );
 }

@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { type AppCtx } from "../context";
 import { type Entry, formatCents, monthOf, newId, type TxKind } from "../ledger";
-import { Card, SecondaryButton } from "../ui";
+import { Button, Card } from "../ui";
 import { EntryForm, type FormValues } from "./EntryForm";
 
 /** 记一笔 / 编辑一笔。 */
@@ -47,12 +47,11 @@ export function EditEntryPage(props: { app: AppCtx; id?: string; kind?: TxKind; 
                 <Text class="text-sm text-foreground">{`确定删除这笔 ${formatCents(existing.cents)} 的记录？删除后不能恢复。`}</Text>
                 <View class="flex-row gap-2">
                   <View class="flex-1">
-                    <SecondaryButton label="取消" onPress={() => confirming.set(false)} />
+                    <Button variant="outline" label="取消" onPress={() => confirming.set(false)} />
                   </View>
                   <View class="flex-1">
-                    <SecondaryButton
+                    <Button variant="danger"
                       testID="confirm-delete"
-                      danger
                       label="删除"
                       onPress={() => {
                         store.deleteEntry(existing.id);
@@ -63,7 +62,7 @@ export function EditEntryPage(props: { app: AppCtx; id?: string; kind?: TxKind; 
                 </View>
               </View>
             ) : (
-              <SecondaryButton testID="delete-entry" danger label="删除这笔记录" onPress={() => confirming.set(true)} />
+              <Button variant="danger" testID="delete-entry" icon="trash-2" label="删除这笔记录" onPress={() => confirming.set(true)} />
             )
           }
         </Card>
