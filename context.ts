@@ -1,6 +1,7 @@
 import { type Signal } from "nsh";
 import { type NavStackState } from "nsh/base";
 import { type Entry, type Filter, type TxKind } from "./ledger";
+import { type CloudSync } from "./cloud";
 import { type MailController } from "./MailPage";
 import { type Store } from "./store";
 
@@ -8,7 +9,7 @@ import { type Store } from "./store";
  * 顶层栏目。手机端底部标签只有前四个（me 汇总其余设置）；
  * 电脑端左侧目录栏直接列出除 me 以外的全部栏目。
  */
-export type Tab = "home" | "stats" | "accounts" | "me" | "categories" | "budget" | "recurring" | "mail" | "data";
+export type Tab = "home" | "stats" | "accounts" | "me" | "categories" | "budget" | "recurring" | "mail" | "sync" | "data";
 
 export type Route =
   | { name: "tabs" }
@@ -21,12 +22,14 @@ export type Route =
   | { name: "recurring" }
   | { name: "recurringEdit"; id?: string }
   | { name: "mail" }
+  | { name: "sync" }
   | { name: "data" };
 
 export interface AppCtx {
   store: Store;
   nav: NavStackState<Route>;
   mail: MailController;
+  cloud: CloudSync;
   tab: Signal<Tab>;
   /** 明细与统计共用的当前月份 YYYY-MM。 */
   month: Signal<string>;

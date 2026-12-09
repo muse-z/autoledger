@@ -3,6 +3,7 @@ import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { titleBar, Window } from "nsh/desktop";
 import { type AppCtx, type Route, type Tab } from "./context";
 import { EMPTY_FILTER, monthOf, todayString } from "./ledger";
+import { createCloudSync } from "./cloud";
 import { createMailController, MailPage } from "./MailPage";
 import { AccountEditPage, AccountsPage, AccountTxPage } from "./pages/Accounts";
 import { DataPage } from "./pages/Data";
@@ -10,6 +11,7 @@ import { EditEntryPage } from "./pages/EditEntry";
 import { HomePage } from "./pages/Home";
 import { BudgetPage, CategoriesPage, MePage, RecurringEditPage, RecurringPage } from "./pages/Settings";
 import { StatsPage } from "./pages/Stats";
+import { CloudStatusLine, SyncPage } from "./pages/Sync";
 import { createStore } from "./store";
 import { Badge, Button, Icon, IconButton, type IconName, PageHeader, Pressable, SELECT, enterFade } from "./ui";
 
@@ -24,6 +26,7 @@ const TAB_INFO: Record<Tab, { label: string; icon: IconName; hint?: string }> = 
   budget: { label: "预算", icon: "target", hint: "每月总预算与分类预算" },
   recurring: { label: "周期账单", icon: "repeat", hint: "房租、订阅、工资等自动记账" },
   mail: { label: "邮件导入", icon: "mail", hint: "从邮箱自动识别账单" },
+  sync: { label: "iCloud 同步", icon: "cloud", hint: "在你的设备之间同步账本" },
   data: { label: "导入导出", icon: "hard-drive-download", hint: "CSV、备份与恢复" },
 };
 
@@ -31,7 +34,7 @@ const MOBILE_TABS: Tab[] = ["home", "stats", "accounts", "me"];
 const DESKTOP_GROUPS: { title: string; tabs: Tab[] }[] = [
   { title: "账本", tabs: ["home", "stats", "accounts"] },
   { title: "管理", tabs: ["categories", "budget", "recurring"] },
-  { title: "数据", tabs: ["mail", "data"] },
+  { title: "数据", tabs: ["mail", "sync", "data"] },
 ];
 
 const SUB_TITLES: Partial<Record<Route["name"], string>> = {
@@ -39,6 +42,7 @@ const SUB_TITLES: Partial<Record<Route["name"], string>> = {
   budget: "预算",
   recurring: "周期账单",
   mail: "邮件导入",
+  sync: "iCloud 同步",
   data: "导入 / 导出",
 };
 
@@ -70,6 +74,8 @@ function tabContent(app: AppCtx, tab: Tab): JSX.Element {
       return <MailPage mail={app.mail} onEdit={(c) => app.nav.push(mailDraftRoute(c))} />;
     case "data":
       return <DataPage app={app} />;
+    case "sync":
+      return <SyncPage app={app} />;
     default:
       return <MePage app={app} />;
   }
@@ -146,7 +152,10 @@ function Sidebar(props: { app: AppCtx }) {
           </View>
         ))}
       </View>
-      <Text class="px-1.5 text-xs text-muted-foreground">{`${app.store.entries().length} 笔记录 · ${app.store.accounts().length} 个账户`}</Text>
+      <View class="gap-1 px-1.5">
+        {() => (app.cloud.enabled() ? <CloudStatusLine app={app} size="sm" /> : null)}
+        <Text class="text-xs text-muted-foreground">{`${app.store.entries().length} 笔记录 · ${app.store.accounts().length} 个账户`}</Text>
+      </View>
     </View>
   );
 }
@@ -290,7 +299,10 @@ function MobileShell(props: { app: AppCtx }) {
 // ---------- 根 ----------
 
 function App() {
-  const store = createStore();
+  // 周期账单的补记等 iCloud 先同步一次再做（见 cloud.start）。
+  const store = createStore({ manualCatchUp: true });
+  const cloud = createCloudSync(store);
+  void cloud.start().finally(() => store.catchUpRecurring());
   const nav = createNavStack<Route>([{ name: "tabs" }]);
   const mail = createMailController({ entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
   const desktop = platform.desktop;
@@ -299,6 +311,7 @@ function App() {
     store,
     nav,
     mail,
+    cloud,
     tab,
     month: signal(monthOf(todayString())),
     filter: signal(EMPTY_FILTER),

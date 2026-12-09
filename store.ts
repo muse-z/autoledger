@@ -1,4 +1,5 @@
 // 账本状态：一个 Book 信号 + 修改它的动作，每次修改都写入本机存储。
+// 每次保存还会比较前后两本账，给变了的记录打同步时间戳（sync.ts），iCloud 同步靠它合并。
 
 import { computed, signal, Storage } from "nsh";
 import {
@@ -14,40 +15,56 @@ import {
   emptyBook,
   type Entry,
   type Kind,
-  newId,
   type Recurring,
   runRecurring,
   STORAGE_KEY,
   todayString,
 } from "./ledger";
+import { emptyMeta, type SyncMeta, stampChanges } from "./sync";
+
+export const SYNC_META_KEY = "ledger.sync.v1";
 
 export type Store = ReturnType<typeof createStore>;
 
-export function createStore() {
+export function createStore(options: { manualCatchUp?: boolean } = {}) {
   const book = signal<Book>(emptyBook());
+  const meta = signal<SyncMeta>(emptyMeta());
+  /** 本机修改的次数（同步写入的不算），iCloud 同步据此判断是否需要上传。 */
+  const localRevision = signal(0);
   const loaded = signal(false);
   const error = signal("");
 
-  const save = (next: Book) => {
-    book.set(next);
+  const persist = (next: Book, nextMeta: SyncMeta) => {
     Storage.setItem(BOOK_KEY, JSON.stringify(next)).catch(() => error.set("保存失败：存储空间不足"));
+    if (nextMeta !== meta()) Storage.setItem(SYNC_META_KEY, JSON.stringify(nextMeta)).catch(() => {});
+    book.set(next);
+    meta.set(nextMeta);
   };
+  const save = (next: Book) => {
+    const nextMeta = stampChanges(book(), next, meta(), Date.now());
+    persist(next, nextMeta);
+    localRevision.update((n) => n + 1);
+  };
+  /** 写入同步合并的结果：不打时间戳，也不算本机修改。 */
+  const applySynced = (next: Book, nextMeta: SyncMeta) => persist(next, nextMeta);
   const update = (fn: (b: Book) => Book) => save(fn(book()));
 
   /** 到期的周期账单记账。 */
   const catchUpRecurring = () => {
-    const r = runRecurring(book().recurring, todayString(), newId, Date.now());
+    const r = runRecurring(book().recurring, todayString(), Date.now());
     if (r.entries.length || r.recurring.some((x, i) => x !== book().recurring[i])) {
       update((b) => ({ ...b, entries: [...b.entries, ...r.entries], recurring: r.recurring }));
     }
     return r.entries.length;
   };
 
-  const ready = Promise.all([Storage.getItem(BOOK_KEY), Storage.getItem(STORAGE_KEY)]).then(([rawBook, rawV1]) => {
+  const ready = Promise.all([Storage.getItem(BOOK_KEY), Storage.getItem(STORAGE_KEY), Storage.getItem(SYNC_META_KEY)]).then(([rawBook, rawV1, rawMeta]) => {
     const b = decodeBook(rawBook, rawV1);
+    meta.set(decodeMeta(rawMeta));
     book.set(b);
     if (!rawBook && rawV1) save(b); // 从 v1 迁移后立即写成 v2
-    catchUpRecurring();
+    // 开了 iCloud 同步时，由同步先拉一次再补记，避免两台设备各补一遍、或补回另一台已删的记录。
+    if (!options.manualCatchUp) catchUpRecurring();
     loaded.set(true);
   });
 
@@ -161,6 +178,9 @@ export function createStore() {
 
   return {
     book,
+    meta,
+    localRevision,
+    applySynced,
     loaded,
     error,
     ready,
@@ -189,4 +209,16 @@ export function createStore() {
     backupJson,
     restoreJson,
   };
+}
+
+function decodeMeta(raw: string | null): SyncMeta {
+  if (!raw) return emptyMeta();
+  try {
+    const m = JSON.parse(raw);
+    const nums = (v: unknown) =>
+      Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([, n]) => typeof n === "number" && Number.isFinite(n))) as Record<string, number>;
+    return { stamps: nums(m.stamps), tombstones: nums(m.tombstones), clock: Number.isFinite(m.clock) ? m.clock : 0 };
+  } catch {
+    return emptyMeta();
+  }
 }

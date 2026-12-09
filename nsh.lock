@@ -2,6 +2,12 @@
   "version": 2,
   "packages": [
     {
+      "name": "icloud-native",
+      "version": "0.1.0",
+      "path": "ext/icloud-native",
+      "module": "icloud-native"
+    },
+    {
       "name": "mail-native",
       "version": "0.1.0",
       "path": "ext/mail-native",

@@ -13,6 +13,8 @@ import i_chart_pie from "./icons/chart-pie.svg";
 import i_check from "./icons/check.svg";
 import i_chevron_left from "./icons/chevron-left.svg";
 import i_chevron_right from "./icons/chevron-right.svg";
+import i_cloud from "./icons/cloud.svg";
+import i_cloud_off from "./icons/cloud-off.svg";
 import i_coffee from "./icons/coffee.svg";
 import i_coins from "./icons/coins.svg";
 import i_credit_card from "./icons/credit-card.svg";
@@ -46,6 +48,7 @@ import i_plane from "./icons/plane.svg";
 import i_plus from "./icons/plus.svg";
 import i_qr_code from "./icons/qr-code.svg";
 import i_receipt from "./icons/receipt.svg";
+import i_refresh_cw from "./icons/refresh-cw.svg";
 import i_repeat from "./icons/repeat.svg";
 import i_search from "./icons/search.svg";
 import i_shirt from "./icons/shirt.svg";
@@ -83,6 +86,8 @@ export const ICONS = {
   "check": i_check,
   "chevron-left": i_chevron_left,
   "chevron-right": i_chevron_right,
+  "cloud": i_cloud,
+  "cloud-off": i_cloud_off,
   "coffee": i_coffee,
   "coins": i_coins,
   "credit-card": i_credit_card,
@@ -116,6 +121,7 @@ export const ICONS = {
   "plus": i_plus,
   "qr-code": i_qr_code,
   "receipt": i_receipt,
+  "refresh-cw": i_refresh_cw,
   "repeat": i_repeat,
   "search": i_search,
   "shirt": i_shirt,

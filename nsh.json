@@ -6,6 +6,9 @@
   "dependencies": {
     "mail-native": {
       "path": "ext/mail-native"
+    },
+    "icloud-native": {
+      "path": "ext/icloud-native"
     }
   },
   "theme": "theme.json",
@@ -19,6 +22,33 @@
       "foreground": "assets/icon/icon-android-fg.png",
       "background": "assets/icon/icon-android-bg.png",
       "monochrome": "assets/icon/icon-android-mono.png"
+    }
+  },
+  "ios": {
+    "entitlements": {
+      "com.apple.developer.icloud-container-identifiers": [
+        "iCloud.com.example.app"
+      ],
+      "com.apple.developer.ubiquity-container-identifiers": [
+        "iCloud.com.example.app"
+      ],
+      "com.apple.developer.icloud-services": [
+        "CloudDocuments"
+      ]
+    }
+  },
+  "macos": {
+    "entitlements": {
+      "com.apple.developer.icloud-container-identifiers": [
+        "iCloud.com.example.app"
+      ],
+      "com.apple.developer.ubiquity-container-identifiers": [
+        "iCloud.com.example.app"
+      ],
+      "com.apple.developer.icloud-services": [
+        "CloudDocuments"
+      ],
+      "com.apple.developer.icloud-container-environment": "Production"
     }
   }
 }

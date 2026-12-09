@@ -452,7 +452,11 @@ export function parseTags(text: string): string[] {
 }
 
 /** 到期的周期账单生成账目，返回新账目和更新后的周期账单。 */
-export function runRecurring(recurring: readonly Recurring[], today: string, makeId: () => string, now: number): { entries: Entry[]; recurring: Recurring[] } {
+/**
+ * 补记到期的周期账单。生成的记录 id 由周期账单和日期决定（`rec-<id>-<date>`），
+ * 两台设备各自补记同一期时得到同一条记录，iCloud 同步后不会重复。
+ */
+export function runRecurring(recurring: readonly Recurring[], today: string, now: number): { entries: Entry[]; recurring: Recurring[] } {
   const out: Entry[] = [];
   const next = recurring.map((r) => {
     if (!r.enabled || !isDate(r.nextDate)) return r;
@@ -461,7 +465,7 @@ export function runRecurring(recurring: readonly Recurring[], today: string, mak
     let guard = 0;
     while (date <= today && guard++ < 400) {
       out.push({
-        id: makeId(),
+        id: recurringEntryId(r.id, date),
         kind: r.kind,
         cents: r.cents,
         category: r.kind === "transfer" ? "" : r.category,
@@ -478,6 +482,10 @@ export function runRecurring(recurring: readonly Recurring[], today: string, mak
     return date === r.nextDate ? r : { ...r, nextDate: date };
   });
   return { entries: out, recurring: next };
+}
+
+export function recurringEntryId(recurringId: string, date: string): string {
+  return `rec-${recurringId}-${date}`;
 }
 
 // ---------- 存储 ----------

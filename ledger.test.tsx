@@ -116,13 +116,14 @@ test("recurring bills catch up and keep the day of month", () => {
   const r = runRecurring(
     [{ id: "r1", kind: "expense", cents: 300000, category: "居住", note: "房租", accountId: "acc-debit", frequency: "monthly", nextDate: "2026-10-31", enabled: true }],
     "2026-12-02",
-    id,
     1,
   );
   expect(r.entries.map((x) => x.date)).toEqual(["2026-10-31", "2026-11-30"]);
+  // 同一期在任何设备上都得到同一个 id
+  expect(r.entries.map((x) => x.id)).toEqual(["rec-r1-2026-10-31", "rec-r1-2026-11-30"]);
   expect(r.recurring[0].nextDate).toBe("2026-12-31");
   expect(r.entries[0]).toMatchObject({ recurringId: "r1", note: "房租", accountId: "acc-debit" });
-  const paused = runRecurring([{ ...r.recurring[0], nextDate: "2026-01-01", enabled: false }], "2026-12-02", id, 1);
+  const paused = runRecurring([{ ...r.recurring[0], nextDate: "2026-01-01", enabled: false }], "2026-12-02", 1);
   expect(paused.entries.length).toBe(0);
 });
 

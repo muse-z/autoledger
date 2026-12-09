@@ -39,6 +39,14 @@ export function MePage(props: { app: AppCtx }) {
       </Card>
       <Card flush class="overflow-hidden">
         <ListRow
+          testID="go-sync"
+          icon="cloud"
+          title="iCloud 同步"
+          subtitle="在你的设备之间同步账本"
+          right={props.app.cloud.enabled() ? "已开启" : "未开启"}
+          onPress={() => props.app.open("sync")}
+        />
+        <ListRow
           testID="go-mail"
           icon="mail"
           title="邮件导入"

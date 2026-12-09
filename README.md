@@ -21,6 +21,10 @@
   - 识别金额（跳过额度、余额等干扰数字）、商户、收入/支出（退款、入账算收入），按商户关键词猜分类，按发件人猜账户
   - 识别结果进入「待确认」，可直接入账、修改后入账或忽略；也可开启「识别后直接入账」
   - 可开启自动拉取（启动时及每 30 分钟），增量拉取，只读方式不会把邮件标成已读，已处理的邮件不会重复导入
+- **iCloud 同步**：在登录同一 Apple ID 的 iPhone、iPad、Mac 之间同步账本（设置 → iCloud 同步）
+  - 账本存成 iCloud 云盘容器里的一个文件；逐条记录合并，同一笔两边都改了以最后修改的为准，删除会同步
+  - 两台设备同时写入时，iCloud 的冲突版本也会一起合并；被另一台设备删掉但仍在使用的账户 / 分类会自动恢复
+  - 同一封邮件在两台设备上各导入一次只保留一笔；周期账单两台设备各自补记不会重复
 - 旧版数据首次启动时自动迁移
 
 ## 环境
@@ -32,6 +36,26 @@ brew install rustup && rustup default stable
 ```
 
 QQ、163、126 邮箱需先在网页版设置中开启 IMAP 并生成**授权码**，应用里填授权码而不是登录密码。
+
+## iCloud 同步的配置
+
+iCloud 只在**签名的正式包**里可用（`nsh run` 的开发宿主没有应用的 iCloud 权限，会显示「无法访问 iCloud 容器」）。在另一台登录了 iCloud 的 Mac 上：
+
+1. 把 `nsh.json` 的 `id` 从 `com.example.app` 改成你自己的 Bundle ID，并把下面三处容器 ID 一起改成 `iCloud.<你的 Bundle ID>`：
+   `nsh.json` 的 `ios.entitlements`、`macos.entitlements`，以及 `cloud.ts` 的 `CLOUD_CONTAINER`。
+2. 在 Apple Developer 后台：Identifiers 里为这个 App ID 打开 **iCloud**（勾选 iCloud Documents），新建同名 iCloud Container 并关联；
+   然后下载包含 iCloud 能力的 provisioning profile（macOS 用 `.provisionprofile`，iOS 用 `.mobileprovision`）。
+3. 打包并签名：
+
+   ```bash
+   nsh package --target macos --sign "Developer ID Application: …" --profile 记账本.provisionprofile
+   nsh package --target ios --sign "Apple Development: …" --profile 记账本.mobileprovision
+   ```
+
+   注意：`nsh.json` 里有了 `com.apple.developer.*` 权限后，macOS 不带 profile 的 ad hoc 包会无法启动；只在本机调试界面时用 `nsh run .` 即可。
+4. 打开应用 → 设置（电脑端左侧「iCloud 同步」）→ 开启 iCloud 同步。两台设备都开启后，改动会在几秒内（本机修改后 3 秒、每 60 秒、回到前台时）同步。
+
+文件位置：iCloud 云盘容器的 `Documents/ledger.json`。合并规则在 `sync.ts`（纯函数，`sync.test.tsx` 覆盖），iCloud 读写在 `ext/icloud-native`。
 
 ## 运行
 
@@ -46,9 +70,13 @@ nsh test .             # 运行测试
 - `ledger.ts` — 数据模型与计算逻辑（纯函数）：账目、账户、分类、预算、周期账单、统计、搜索、CSV
 - `App.tsx` — 导航（底部标签 + 页面栈）
 - `store.ts` — 账本状态与修改动作，持久化到本机存储
-- `pages/` — 明细、统计、账户、我的、记一笔、分类、预算、周期账单、导入导出
+- `pages/` — 明细、统计、账户、我的、记一笔、分类、预算、周期账单、导入导出、iCloud 同步
 - `MailPage.tsx` — 邮件导入页与拉取逻辑
 - `mail.ts` — 过滤规则、金额/商户/分类识别（纯函数）
 - `ui.tsx` — 通用组件
 - `ext/mail-native/` — Rust 扩展：IMAP over TLS 收信、MIME 解码（含 GBK 等中文编码）
+- `sync.ts` — iCloud 同步的记录拆分、时间戳、合并与修复（纯函数）
+- `cloud.ts` — 同步时机与流程；`pages/Sync.tsx` 同步设置页
+- `ext/icloud-native/` — Rust 扩展：iCloud 云盘容器里的协调读写与冲突版本
+- `ui/`、`theme.json`、`DESIGN.md` — 组件层、主题令牌与设计规范
 - `*.test.tsx` — 单元测试与 UI 测试（`nsh test .` 同时运行 Rust 测试）
