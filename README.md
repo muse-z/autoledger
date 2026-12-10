@@ -2,6 +2,8 @@
 
 基于 [nsh (Native Shell)](https://nsh.dev/zh-CN) 的跨平台记账应用，TSX 编写。
 
+介绍页：<https://muse-z.github.io/autoledger/>（源码在 `docs/`）
+
 ## 功能
 
 参照 ezBookkeeping、Ivy Wallet、Cashew、Actual Budget、Firefly III 等开源记账软件的基础功能：

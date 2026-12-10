@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记账本 — 电脑和手机上的个人记账</title>
+<meta name="description" content="记账本（autoledger）是一款开源的个人记账应用：电脑端像行情软件一样一屏看全，手机端随手记一笔；邮件账单自动识别，iCloud 在你的设备之间同步。">
+<meta name="theme-color" content="#ea580c">
+<link rel="icon" type="image/png" href="assets/favicon-64.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">跳到正文</a>
+
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="brand" href="#top"><img src="assets/favicon-64.png" alt="" width="28" height="28">记账本</a>
+    <nav aria-label="页面导航">
+      <a href="#try">试一下</a>
+      <a href="#features">功能</a>
+      <a href="#devices">电脑与手机</a>
+      <a href="#mail">邮件导入</a>
+      <a href="#sync">iCloud 同步</a>
+      <a href="#faq">问答</a>
+    </nav>
+    <a class="btn btn-small" href="#install">获取</a>
+  </div>
+</header>
+
+<main id="main">
+  <!-- Hero -->
+  <section class="hero" id="top">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <h1>每一笔钱，<br>都有去处。</h1>
+        <p class="lede">记账本是一款开源的个人记账应用。手机上三秒记一笔，电脑上一屏看清本月收支、预算和账户余额；信用卡账单邮件自动识别成待确认的记录，iCloud 在你的设备之间同步。</p>
+        <div class="cta">
+          <a class="btn" href="#install">获取记账本</a>
+          <a class="btn btn-ghost" href="#try">先试一下</a>
+        </div>
+        <ul class="badges">
+          <li>电脑 · 手机两套界面</li>
+          <li>数据只在本机和你的 iCloud</li>
+          <li>开源</li>
+        </ul>
+      </div>
+
+      <figure class="shots" aria-label="记账本在电脑和手机上的界面">
+        <picture class="shot-desktop">
+          <source srcset="assets/shots/d-home-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="assets/shots/d-home-light.png" alt="电脑端明细页：左侧目录栏，上方本月支出、收入、结余和预算，下方按天分组的账目表和本月支出排行" width="1600" height="962">
+        </picture>
+        <picture class="shot-phone">
+          <source srcset="assets/shots/m-home-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="assets/shots/m-home-light.png" alt="手机端明细页：橙色卡片显示本月支出和预算，下方是按天分组的账目" width="390" height="816">
+        </picture>
+      </figure>
+    </div>
+  </section>
+
+  <!-- Try -->
+  <section class="section alt" id="try">
+    <div class="container">
+      <h2>试着记一笔</h2>
+      <p class="sub">输入金额，选个分类，按「记一笔」。本月汇总和预算会跟着变，和应用里一样。</p>
+
+      <div class="demo">
+        <form class="demo-form" id="demo-form" autocomplete="off">
+          <div class="seg" role="radiogroup" aria-label="类型">
+            <button type="button" role="radio" aria-checked="true" data-kind="expense">支出</button>
+            <button type="button" role="radio" aria-checked="false" data-kind="income">收入</button>
+          </div>
+          <label class="field">
+            <span>金额</span>
+            <input id="demo-amount" inputmode="decimal" placeholder="0.00" aria-describedby="demo-error">
+          </label>
+          <p class="error" id="demo-error" role="alert"></p>
+          <div class="field">
+            <span id="cat-label">分类</span>
+            <div class="cats" id="demo-cats" role="radiogroup" aria-labelledby="cat-label"></div>
+          </div>
+          <label class="field">
+            <span>备注</span>
+            <input id="demo-note" placeholder="可选">
+          </label>
+          <button class="btn btn-block" type="submit">记一笔</button>
+        </form>
+
+        <div class="demo-book">
+          <div class="summary">
+            <div class="summary-top"><span>本月支出</span><span>2026年12月</span></div>
+            <div class="summary-big" id="sum-expense">0.00</div>
+            <div class="summary-row">
+              <div><span>收入</span><b id="sum-income">0.00</b></div>
+              <div><span>结余</span><b id="sum-balance">0.00</b></div>
+            </div>
+            <div class="budget">
+              <div class="budget-top"><span>月预算 3,000.00</span><span id="sum-left">剩余 3,000.00</span></div>
+              <div class="track"><i id="sum-bar"></i></div>
+            </div>
+          </div>
+          <ul class="entries" id="demo-entries" aria-live="polite"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="section" id="features">
+    <div class="container">
+      <h2>记账需要的，都在这里</h2>
+      <div class="features">
+        <article>
+          <h3>支出、收入、转账</h3>
+          <p>分类图标网格一点即选，「今天 / 昨天」一键换日期，加备注和标签；「再记一笔」连续录入。还信用卡、充值走转账，不算进收支。</p>
+        </article>
+        <article>
+          <h3>账户与净资产</h3>
+          <p>现金、储蓄卡、信用卡、支付宝、微信、投资。设好初始余额，实时算出每个账户的余额、资产、负债和净资产，点进去看流水。</p>
+        </article>
+        <article>
+          <h3>统计</h3>
+          <p>按月或按年看支出、收入的分类构成环形图，近 6 个月趋势和每日支出；点一个分类直接跳到它的明细。</p>
+        </article>
+        <article>
+          <h3>预算</h3>
+          <p>每月总预算加分类预算，进度条一眼看到花了多少，超支时提醒。</p>
+        </article>
+        <article>
+          <h3>周期账单</h3>
+          <p>房租、订阅、工资设成每天、每周、每月或每年自动记一笔；几天没打开应用，打开时会把错过的补上。</p>
+        </article>
+        <article>
+          <h3>搜索与筛选</h3>
+          <p>按备注、分类、标签、账户或金额搜索全部记录，再按类型、账户、分类、标签筛选。</p>
+        </article>
+        <article>
+          <h3>分类管理</h3>
+          <p>新增、改名、换图标、排序、隐藏。改名会同步更新历史记录和预算。</p>
+        </article>
+        <article>
+          <h3>导入导出</h3>
+          <p>CSV 导出与导入，导入前先预览，缺少的账户和分类自动新建；完整的 JSON 备份与恢复。</p>
+        </article>
+        <article>
+          <h3>深色模式</h3>
+          <p>跟随系统切换，橙色主题在深色背景下同样清楚。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Devices -->
+  <section class="section alt" id="devices">
+    <div class="container">
+      <h2>电脑上看全，手机上记快</h2>
+      <p class="sub">同一个账本，两种界面。电脑端信息多、操作全；手机端只留最常用的。</p>
+
+      <div class="device">
+        <div class="device-copy">
+          <h3>电脑：像行情软件一样一屏看全</h3>
+          <ul class="ticks">
+            <li>左侧目录栏分「账本 / 管理 / 数据」三组，所有页面一键直达</li>
+            <li>明细是一张表：日期、分类、账户、备注、金额对齐成列</li>
+            <li>窗口够宽时，右侧多出本月支出排行</li>
+            <li>统计页多出每日支出图；分类、预算、周期账单、邮件导入、导入导出都在侧栏</li>
+          </ul>
+        </div>
+        <picture class="frame frame-desktop">
+          <source srcset="assets/shots/d-stats-dark.png" media="(prefers-color-scheme: dark)">
+          <img src="assets/shots/d-stats-light.png" alt="电脑端统计页：支出构成环形图和分类排行" width="1600" height="962" loading="lazy">
+        </picture>
+      </div>
+
+      <div class="device device-phone">
+        <div class="device-copy">
+          <h3>手机：底部标签，右下角记一笔</h3>
+          <ul class="ticks">
+            <li>明细、统计、账户、我的四个标签，拇指够得着</li>
+            <li>右下角的 + 随时记一笔，金额框大，分类一屏铺开</li>
+            <li>设置类页面收进「我的」，手机上不放导入导出这类电脑上做更顺手的事</li>
+          </ul>
+        </div>
+        <div class="phones">
+          <picture class="frame frame-phone">
+            <source srcset="assets/shots/m-stats-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="assets/shots/m-stats-light.png" alt="手机端统计页" width="390" height="816" loading="lazy">
+          </picture>
+          <picture class="frame frame-phone">
+            <source srcset="assets/shots/m-add-dark.png" media="(prefers-color-scheme: dark)">
+            <img src="assets/shots/m-add-light.png" alt="手机端记一笔页：支出、收入、转账，金额，分类网格，账户和日期" width="390" height="816" loading="lazy">
+          </picture>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mail -->
+  <section class="section" id="mail">
+    <div class="container">
+      <h2>账单邮件，自动变成记录</h2>
+      <p class="sub">连上邮箱，银行的消费提醒、电商和 App 的收据、支付宝和微信账单会被识别出来，等你确认。</p>
+      <ol class="steps">
+        <li><span class="step-n">1</span><h3>连上邮箱</h3><p>支持 QQ、163、126、Gmail、Outlook、iCloud 邮箱，走 IMAP。QQ、163、126 要先在网页版设置里开启 IMAP，填<strong>授权码</strong>而不是登录密码。</p></li>
+        <li><span class="step-n">2</span><h3>自动识别</h3><p>找出金额（跳过额度、余额这类干扰数字）、商户和收支方向，退款和入账算收入；按商户猜分类，按发件人猜账户。过滤规则可以自己配。</p></li>
+        <li><span class="step-n">3</span><h3>确认入账</h3><p>识别结果进「待确认」：直接入账、改一下再入账，或者忽略。也可以开启自动入账和每 30 分钟自动拉取。</p></li>
+      </ol>
+      <p class="note">只读方式收信，不会把邮件标成已读；处理过的邮件不会重复导入。</p>
+    </div>
+  </section>
+
+  <!-- Sync -->
+  <section class="section alt" id="sync">
+    <div class="container sync">
+      <div class="sync-copy">
+        <h2>iCloud 同步</h2>
+        <p class="sub">在登录同一 Apple ID 的 iPhone、iPad 和 Mac 之间同步账本。</p>
+        <dl class="facts">
+          <dt>存在哪</dt><dd>你自己 iCloud 账号的私有数据库（CloudKit）。只有你的设备能读，开发者看不到，也不占 iCloud 云盘空间。</dd>
+          <dt>怎么同步</dt><dd>每一笔记录单独同步，只传有变化的。启动时、记账后几秒、回到前台和每分钟各同步一次，也可以手动「立即同步」。</dd>
+          <dt>改冲突了</dt><dd>两台设备改了同一笔，以后改的为准；删除会同步到所有设备，离线很久的设备上线后也不会把删掉的记录带回来。</dd>
+          <dt>换了账号</dt><dd>退出或切换 iCloud 账号、在系统设置里删掉了 iCloud 中的数据时，同步自动关闭，本机账本原样保留。</dd>
+        </dl>
+      </div>
+      <picture class="frame frame-desktop">
+        <source srcset="assets/shots/d-sync-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="assets/shots/d-sync-light.png" alt="电脑端 iCloud 同步页：开启 iCloud 同步按钮和说明" width="1600" height="962" loading="lazy">
+      </picture>
+    </div>
+  </section>
+
+  <!-- Privacy -->
+  <section class="section" id="privacy">
+    <div class="container">
+      <h2>账本只属于你</h2>
+      <div class="privacy">
+        <article><h3>没有服务器</h3><p>记账本没有自己的后端。账本存在本机，开启同步后只多一份在你自己的 iCloud 里。</p></article>
+        <article><h3>不需要注册</h3><p>打开就能用，没有账号、没有登录、没有广告。</p></article>
+        <article><h3>邮箱只读</h3><p>邮件导入只读取你配置过滤规则命中的邮件，授权码只存在本机。</p></article>
+        <article><h3>随时带走</h3><p>CSV 和 JSON 随时导出，换应用也不丢数据。</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section alt" id="faq">
+    <div class="container narrow">
+      <h2>问答</h2>
+      <details><summary>支持哪些设备？</summary><p>记账本用 <a href="https://nsh.dev/zh-CN">Native Shell</a> 写成，同一份代码在 macOS、Windows、Linux、iOS 和 Android 上以原生界面运行；电脑用目录栏布局，手机用底部标签布局。iCloud 同步只在 Apple 设备上可用。</p></details>
+      <details><summary>iCloud 同步需要什么？</summary><p>每台设备在系统设置里登录同一个 Apple ID，系统版本 macOS 14 / iOS 17 及以上，并且是带 iCloud 权限签名的正式包。开发时 <code>nsh run</code> 启动的版本没有这个权限，同步页会提示，其他功能照常使用。</p></details>
+      <details><summary>关闭同步会删数据吗？</summary><p>不会。关闭同步、退出 iCloud 或切换账号都只是停止同步，本机账本保留；重新开启后会把本机的记录合并上去。</p></details>
+      <details><summary>QQ 邮箱连不上？</summary><p>QQ、163、126 邮箱要先在网页版的设置里开启 IMAP 服务并生成授权码，应用里填授权码，不是 QQ 密码。</p></details>
+      <details><summary>以前的数据能导进来吗？</summary><p>可以从 CSV 导入。导入前会先预览，表里有而应用里没有的账户和分类会自动新建。</p></details>
+      <details><summary>是开源的吗？</summary><p>是。源码在 <a href="https://github.com/muse-z/autoledger">GitHub</a>，欢迎提 issue 和 pull request。</p></details>
+    </div>
+  </section>
+
+  <!-- Install -->
+  <section class="section" id="install">
+    <div class="container install">
+      <div class="get">
+        <img src="assets/icon.png" alt="记账本图标" width="112" height="112">
+        <h2>获取记账本</h2>
+        <p>目前从源码运行，几条命令就能用上。</p>
+        <a class="btn" id="download" href="https://github.com/muse-z/autoledger" data-release="下载 {v}">在 GitHub 查看源码</a>
+        <p class="meta"><span id="version"></span><a href="https://github.com/muse-z/autoledger/releases">所有版本</a></p>
+      </div>
+      <ol class="install-steps">
+        <li><h3>安装 Native Shell 和 Rust</h3><p>按 <a href="https://nsh.dev/zh-CN">nsh.dev</a> 的说明安装 <code>nsh</code>。邮件导入和 iCloud 同步是 Rust 写的扩展，还需要 Rust 工具链：</p>
+          <pre><code>brew install rustup &amp;&amp; rustup default stable</code><button class="copy" type="button" data-copy="brew install rustup &amp;&amp; rustup default stable">复制</button></pre></li>
+        <li><h3>下载源码</h3>
+          <pre><code>git clone https://github.com/muse-z/autoledger.git
+cd autoledger</code><button class="copy" type="button" data-copy="git clone https://github.com/muse-z/autoledger.git&#10;cd autoledger">复制</button></pre></li>
+        <li><h3>运行</h3><p>在本机以原生窗口打开；加 <code>--target ios</code> 或 <code>--target android</code> 在手机或模拟器上运行。</p>
+          <pre><code>nsh run .</code><button class="copy" type="button" data-copy="nsh run .">复制</button></pre></li>
+        <li><h3>开启 iCloud 同步（可选）</h3><p>同步需要用你自己的 Apple 开发者账号签名打包，步骤见 <a href="https://github.com/muse-z/autoledger#icloud-同步cloudkit的配置">README 的 iCloud 同步配置</a>。</p></li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="container footer-inner">
+    <span class="brand"><img src="assets/favicon-64.png" alt="" width="20" height="20">记账本</span>
+    <span>autoledger · 个人记账</span>
+    <a href="https://github.com/muse-z/autoledger">GitHub 源码</a>
+  </div>
+</footer>
+
+<script src="demo.js"></script>
+</body>
+</html>
