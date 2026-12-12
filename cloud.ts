@@ -72,7 +72,7 @@ export function createCloudSync(store: Store) {
   /** 合并服务器来的记录，记下服务器版本，本机更新的排进重传。 */
   const takeRemote = (records: WireRecord[]) => {
     if (!records.length) return;
-    const local = { book: store.book(), meta: store.meta() };
+    const local = { book: store.realBook(), meta: store.meta() };
     const r = applyRemote(local, records);
     if (r.changed) store.applySynced(r.book, r.meta);
     for (const rec of records) markSynced(synced, rec);
@@ -123,7 +123,7 @@ export function createCloudSync(store: Store) {
   const upload = async (): Promise<string> => {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       await store.flush();
-      const dirty = dirtyRecords(store.book(), store.meta(), synced, pushQueue);
+      const dirty = dirtyRecords(store.realBook(), store.meta(), synced, pushQueue);
       pushQueue = new Set();
       if (!dirty.length) return "";
       CloudKit.enqueue(dirty);

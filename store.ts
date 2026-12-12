@@ -2,6 +2,8 @@ import process from "process";
 import { Mail } from "mail-native";
 // 账本状态：一个 Book 信号 + 修改它的动作，每次修改都写入本机存储。
 // 每次保存还会比较前后两本账，给变了的记录打同步时间戳（sync.ts），iCloud 同步靠它合并。
+// 演示模式：页面看到的 book 换成内存里的演示账本（demo.ts），页面上的修改只改演示账本；
+// 真实账本照常读写、照常同步（realBook / addRealEntries 给 iCloud 同步和邮件导入用）。
 
 import { computed, signal, Storage } from "nsh";
 import {
@@ -22,14 +24,23 @@ import {
   STORAGE_KEY,
   todayString,
 } from "./ledger";
+import { demoBook } from "./demo";
 import { emptyMeta, type SyncMeta, stampChanges } from "./sync";
 
 export const SYNC_META_KEY = "ledger.sync.v1";
+/** 演示模式开关（只存开关，不存演示数据）。 */
+export const DEMO_KEY = "ledger.demo.v1";
 
 export type Store = ReturnType<typeof createStore>;
 
 export function createStore(options: { manualCatchUp?: boolean } = {}) {
-  const book = signal<Book>(emptyBook());
+  /** 真实账本。 */
+  const real = signal<Book>(emptyBook());
+  /** 演示账本；null 表示没开演示模式。 */
+  const demoData = signal<Book | null>(null);
+  const demo = computed(() => demoData() !== null);
+  /** 页面看到的账本。 */
+  const book = computed(() => demoData() ?? real());
   const meta = signal<SyncMeta>(emptyMeta());
   /** 本机修改的次数（同步写入的不算），iCloud 同步据此判断是否需要上传。 */
   const localRevision = signal(0);
@@ -39,10 +50,10 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
   const sqlite = process.platform === "macos" && !!process.dataDir;
   let tail = Promise.resolve();
   let initialized = false;
-  let committed = { book: book(), meta: meta() };
+  let committed = { book: real(), meta: meta() };
   const persist = (next: Book, nextMeta: SyncMeta) => {
     if (!initialized) throw Error("账本尚未成功读取");
-    book.set(next);
+    real.set(next);
     meta.set(nextMeta);
     const write = tail.then(async () => {
       if (sqlite) {
@@ -56,8 +67,8 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
       error.set("");
     });
     tail = write.catch(() => {
-      if (book() === next) {
-        book.set(committed.book);
+      if (real() === next) {
+        real.set(committed.book);
         meta.set(committed.meta);
       }
       error.set("保存失败，请检查本机存储");
@@ -69,7 +80,15 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
     if (error()) throw Error(error());
   };
   const save = (next: Book) => {
-    const nextMeta = stampChanges(book(), next, meta(), Date.now());
+    const shown = demoData();
+    if (shown) {
+      demoData.set(next);
+      return Promise.resolve();
+    }
+    return saveReal(next);
+  };
+  const saveReal = (next: Book) => {
+    const nextMeta = stampChanges(real(), next, meta(), Date.now());
     const write = persist(next, nextMeta);
     localRevision.update((n) => n + 1);
     return write;
@@ -79,12 +98,18 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
   const update = (fn: (b: Book) => Book) => save(fn(book()));
 
   /** 到期的周期账单记账。 */
-  const catchUpRecurring = () => {
-    const r = runRecurring(book().recurring, todayString(), Date.now());
-    if (r.entries.length || r.recurring.some((x, i) => x !== book().recurring[i])) {
-      update((b) => ({ ...b, entries: [...b.entries, ...r.entries], recurring: r.recurring }));
+  const catchUp = (b: Book, write: (next: Book) => unknown) => {
+    const r = runRecurring(b.recurring, todayString(), Date.now());
+    if (r.entries.length || r.recurring.some((x, i) => x !== b.recurring[i])) {
+      write({ ...b, entries: [...b.entries, ...r.entries], recurring: r.recurring });
     }
     return r.entries.length;
+  };
+  /** 真实账本总是补记；演示模式下演示账本也补。返回页面上那本账补了几笔。 */
+  const catchUpRecurring = () => {
+    const n = catchUp(real(), saveReal);
+    const shown = demoData();
+    return shown ? catchUp(shown, (next) => demoData.set(next)) : n;
   };
 
   const ready = (async () => {
@@ -97,7 +122,7 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
       throw Error("账本校验失败");
     const rawMeta = snapshot ? JSON.stringify(parsed.syncMeta ?? null) : await Storage.getItem(SYNC_META_KEY);
     meta.set(decodeMeta(rawMeta));
-    book.set(b);
+    real.set(b);
     committed = {book:b, meta:meta()};
     initialized = true;
     if (!snapshot && ((sqlite && rawBook) || rawV1)) await persist(b, meta());
@@ -105,6 +130,19 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
     loaded.set(true);
   })();
   ready.catch(() => { initialized = false; error.set("账本读取失败，已停止写入"); });
+
+  /** 打开或关闭演示数据。打开时按今天重新生成；关闭后演示数据和在演示里做的修改一起丢掉。 */
+  const setDemo = (on: boolean) => {
+    demoData.set(on ? demoBook(todayString()) : null);
+    Storage.setItem(DEMO_KEY, on ? "1" : "").catch(() => {});
+  };
+  Storage.getItem(DEMO_KEY).then((v) => { if (v === "1" && !demoData()) demoData.set(demoBook(todayString())); }).catch(() => {});
+
+  /** 真实账目和账户，邮件导入用：演示模式下拉到的邮件也记进真实账本。 */
+  const realEntries = computed(() => real().entries);
+  const realAccounts = computed(() => real().accounts);
+  const realCategories = computed(() => real().categories);
+  const addRealEntries = (list: Entry[]) => saveReal({ ...real(), entries: [...real().entries, ...list] });
 
   const entries = computed(() => book().entries);
   const accounts = computed(() => book().accounts);
@@ -216,6 +254,14 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
 
   return {
     book,
+    /** 真实账本，iCloud 同步只读这个。 */
+    realBook: real,
+    realEntries,
+    realAccounts,
+    realCategories,
+    addRealEntries,
+    demo,
+    setDemo,
     meta,
     localRevision,
     applySynced,

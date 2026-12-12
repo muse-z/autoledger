@@ -16,7 +16,7 @@ import {
   type Recurring,
   todayString,
 } from "../ledger";
-import { amountClass, Badge, Button, Card, CATEGORY_ICON_CHOICES, Chip, Empty, Field, IconBadge, IconButton, ListRow, Pressable, ProgressBar, resolveIcon, Segmented, signedAmount, TextInput } from "../ui";
+import { amountClass, Badge, Button, Card, CATEGORY_ICON_CHOICES, Chip, Empty, Field, IconBadge, IconButton, ListRow, Pressable, ProgressBar, resolveIcon, Segmented, signedAmount, SwitchRow, TextInput } from "../ui";
 import { EntryForm } from "./EntryForm";
 
 export function MePage(props: { app: AppCtx }) {
@@ -55,6 +55,16 @@ export function MePage(props: { app: AppCtx }) {
           subtitle="邮箱解析与复核在 Mac 上进行"
           right={mail.pending().length ? <Badge tone="primary" label={`${mail.pending().length} 笔待确认`} /> : undefined}
           onPress={() => props.app.open("mail")}
+        />
+      </Card>
+      <Card flush class="overflow-hidden">
+        <SwitchRow
+          testID="demo-switch"
+          icon="sparkles"
+          title="演示数据"
+          subtitle="用一本虚构的账本展示，改动不会保存"
+          checked={store.demo()}
+          onChange={(on) => store.setDemo(on)}
         />
       </Card>
       <Text class="text-center text-xs text-muted-foreground">{`autoledger · 共 ${store.entries().length} 笔记录 · ${store.accounts().length} 个账户`}</Text>

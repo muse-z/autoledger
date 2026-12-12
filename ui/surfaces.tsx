@@ -1,6 +1,7 @@
 import { type JSX, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import { formatCents, type TxKind } from "../ledger";
+import { Switch } from "./controls";
 import { Icon, IconBadge, type BadgeTone, type IconName } from "./Icon";
 import { PRESS_ROW } from "./motion";
 
@@ -64,6 +65,25 @@ export function ListRow(props: {
     <View testID={props.testID} class="flex-row items-center gap-3 border-t border-border px-4 py-3 first:border-t-0">
       {body}
     </View>
+  );
+}
+
+/** 带开关的一行：点整行或开关都能切换。 */
+export function SwitchRow(props: { icon?: string; title: string; subtitle?: string; checked: boolean; onChange: (checked: boolean) => void; testID?: string }) {
+  return (
+    <BaseButton
+      testID={props.testID}
+      accessibilityLabel={props.title}
+      onPress={() => props.onChange(!props.checked)}
+      class={`flex-row items-center gap-3 border-t border-border px-4 py-3 first:border-t-0 ${PRESS_ROW} hover:bg-muted/60 active:bg-accent focus-visible:bg-accent`}
+    >
+      {props.icon ? <IconBadge icon={props.icon} tone={props.checked ? "primary" : "neutral"} /> : null}
+      <View class="flex-1 gap-0.5">
+        <Text class="text-sm font-medium text-foreground line-clamp-1">{props.title}</Text>
+        {props.subtitle ? <Text class="text-xs text-muted-foreground line-clamp-1">{props.subtitle}</Text> : null}
+      </View>
+      <Switch accessibilityLabel={props.title} checked={props.checked} onChange={props.onChange} />
+    </BaseButton>
   );
 }
 
