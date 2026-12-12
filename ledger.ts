@@ -257,7 +257,10 @@ export function sortEntries(entries: readonly Entry[]): Entry[] {
   return [...entries].sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1));
 }
 
+export const isRefund = (e: Entry) => e.kind === "income" && (e.category === "退款" || e.tags.includes("退款"));
+
 export interface Summary {
+  refund: number;
   income: number;
   expense: number;
   balance: number;
@@ -265,13 +268,15 @@ export interface Summary {
 
 /** 收支汇总；转账不算收入也不算支出。 */
 export function summarize(entries: readonly Entry[]): Summary {
+  let refund = 0;
   let income = 0;
   let expense = 0;
   for (const e of entries) {
-    if (e.kind === "income") income += e.cents;
+    if (isRefund(e)) refund += e.cents;
+    else if (e.kind === "income") income += e.cents;
     else if (e.kind === "expense") expense += e.cents;
   }
-  return { income, expense, balance: income - expense };
+  return { income, expense, refund, balance: income + refund - expense };
 }
 
 export interface CategoryTotal {
@@ -286,7 +291,7 @@ export function byCategory(entries: readonly Entry[], kind: Kind): CategoryTotal
   const totals = new Map<string, { cents: number; count: number }>();
   let sum = 0;
   for (const e of entries) {
-    if (e.kind !== kind) continue;
+    if (isRefund(e) || e.kind !== kind) continue;
     const t = totals.get(e.category) ?? { cents: 0, count: 0 };
     t.cents += e.cents;
     t.count += 1;
@@ -299,6 +304,7 @@ export function byCategory(entries: readonly Entry[], kind: Kind): CategoryTotal
 }
 
 export interface DayGroup {
+  refund: number;
   date: string;
   entries: Entry[];
   income: number;
@@ -311,11 +317,12 @@ export function groupByDay(entries: readonly Entry[]): DayGroup[] {
   for (const e of sortEntries(entries)) {
     let g = groups[groups.length - 1];
     if (!g || g.date !== e.date) {
-      g = { date: e.date, entries: [], income: 0, expense: 0 };
+      g = { date: e.date, entries: [], refund: 0, income: 0, expense: 0 };
       groups.push(g);
     }
     g.entries.push(e);
-    if (e.kind === "income") g.income += e.cents;
+    if (isRefund(e)) g.refund += e.cents;
+    else if (e.kind === "income") g.income += e.cents;
     else if (e.kind === "expense") g.expense += e.cents;
   }
   return groups;
@@ -328,14 +335,15 @@ export interface MonthTotal extends Summary {
 /** 以 endMonth 结尾的连续 count 个月的收支。 */
 export function monthlyTrend(entries: readonly Entry[], endMonth: string, count: number): MonthTotal[] {
   const months = Array.from({ length: count }, (_, i) => shiftMonth(endMonth, i - count + 1));
-  const map = new Map(months.map((m) => [m, { month: m, income: 0, expense: 0, balance: 0 }]));
+  const map = new Map(months.map((m) => [m, { month: m, refund: 0, income: 0, expense: 0, balance: 0 }]));
   for (const e of entries) {
     const t = map.get(monthOf(e.date));
     if (!t) continue;
-    if (e.kind === "income") t.income += e.cents;
+    if (isRefund(e)) t.refund += e.cents;
+    else if (e.kind === "income") t.income += e.cents;
     else if (e.kind === "expense") t.expense += e.cents;
   }
-  for (const t of map.values()) t.balance = t.income - t.expense;
+  for (const t of map.values()) t.balance = t.income + t.refund - t.expense;
   return months.map((m) => map.get(m)!);
 }
 
@@ -407,7 +415,8 @@ export function budgetStatus(budget: Budget, monthEntries: readonly Entry[]): Bu
 
 export interface Filter {
   text: string;
-  kind: TxKind | "all";
+  kind: TxKind | "all" | "refund";
+  range?: {start:string; end:string; name:string};
   accountId: string | "all";
   category: string | "all";
   tag: string | "all";
@@ -416,7 +425,7 @@ export interface Filter {
 export const EMPTY_FILTER: Filter = { text: "", kind: "all", accountId: "all", category: "all", tag: "all" };
 
 export function isFilterActive(f: Filter): boolean {
-  return f.text.trim() !== "" || f.kind !== "all" || f.accountId !== "all" || f.category !== "all" || f.tag !== "all";
+  return !!f.range || f.text.trim() !== "" || f.kind !== "all" || f.accountId !== "all" || f.category !== "all" || f.tag !== "all";
 }
 
 /** 搜索：备注、分类、标签、金额（"25.8" 匹配 25.80）。 */
@@ -425,7 +434,8 @@ export function filterEntries(entries: readonly Entry[], f: Filter, accounts: re
   const qCents = parseAmount(q);
   const accName = new Map(accounts.map((a) => [a.id, a.name.toLowerCase()]));
   return entries.filter((e) => {
-    if (f.kind !== "all" && e.kind !== f.kind) return false;
+    if (f.range && (e.date < f.range.start || e.date > f.range.end)) return false;
+    if (f.kind !== "all" && (isRefund(e) ? "refund" : e.kind) !== f.kind) return false;
     if (f.accountId !== "all" && e.accountId !== f.accountId && e.toAccountId !== f.accountId) return false;
     if (f.category !== "all" && e.category !== f.category) return false;
     if (f.tag !== "all" && !e.tags.includes(f.tag)) return false;

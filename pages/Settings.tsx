@@ -22,10 +22,12 @@ import { EntryForm } from "./EntryForm";
 export function MePage(props: { app: AppCtx }) {
   const { store, mail } = props.app;
   const b = store.book;
-  // 手机端只保留常用的管理功能；导入导出等在电脑端。
+
   return (
     <View class="gap-4">
       <Card flush class="overflow-hidden">
+        <ListRow testID="tab-accounts" icon="wallet" title="账户" right={String(store.accounts().length)} onPress={() => props.app.open("accounts")} />
+        <ListRow testID="go-data" icon="file-down" title="导入与备份" subtitle="读取旧版账本.json" onPress={() => props.app.open("data")} />
         <ListRow testID="go-categories" icon="layout-grid" title="分类管理" subtitle="添加、改名、排序、隐藏分类" right={`${b().categories.filter((c) => !c.archived).length} 个`} onPress={() => props.app.open("categories")} />
         <ListRow
           testID="go-budget"
@@ -49,13 +51,13 @@ export function MePage(props: { app: AppCtx }) {
         <ListRow
           testID="go-mail"
           icon="mail"
-          title="邮件导入"
-          subtitle="从邮箱自动识别账单"
+          title="邮件与待确认"
+          subtitle="邮箱解析与复核在 Mac 上进行"
           right={mail.pending().length ? <Badge tone="primary" label={`${mail.pending().length} 笔待确认`} /> : undefined}
           onPress={() => props.app.open("mail")}
         />
       </Card>
-      <Text class="text-center text-xs text-muted-foreground">{`autoledger · 共 ${store.entries().length} 笔记录 · ${store.accounts().length} 个账户 · 导入导出请用电脑端`}</Text>
+      <Text class="text-center text-xs text-muted-foreground">{`autoledger · 共 ${store.entries().length} 笔记录 · ${store.accounts().length} 个账户`}</Text>
     </View>
   );
 }

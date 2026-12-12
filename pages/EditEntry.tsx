@@ -21,8 +21,10 @@ export function EditEntryPage(props: { app: AppCtx; id?: string; kind?: TxKind; 
   });
   const save = (v: FormValues, close: boolean) => {
     const e = toEntry(v);
-    store.upsertEntry(e);
-    if (props.mailKey) mail.resolve(props.mailKey);
+    const key = props.mailKey;
+    if (key && (mail.busy() || store.entries().some(x => x.source === key))) return "正在处理或已入账，请返回明细核对";
+    const saved = store.upsertEntry(e);
+    if (key) void saved.then(() => mail.resolve(key), () => { /* store 显示写入错误，保留待确认记录 */ });
     if (!existing) month.set(monthOf(e.date));
     if (close) nav.pop();
     return null;

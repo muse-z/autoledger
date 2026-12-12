@@ -3,11 +3,9 @@ import { BOOK_KEY } from "./ledger";
 import {
   defaultRules,
   defaultSettings,
-  extractAmount,
   MAIL_SETTINGS_KEY,
   type MailLike,
   matchRule,
-  parseMail,
   serverSenders,
   sinceDate,
   splitList,
@@ -44,15 +42,6 @@ const appleMail = mail({
 });
 const newsletter = mail({ uid: 104, from: "news@example.com", subject: "本周优惠", text: "全场 5 折，仅需 ¥99.00" });
 
-test("extracts the transaction amount, skipping credit limits", () => {
-  expect(extractAmount(bankMail.text)?.cents).toBe(3850);
-  expect(extractAmount("合计 ¥6.00")?.cents).toBe(600);
-  expect(extractAmount("Total: $12.99")?.cents).toBe(1299);
-  expect(extractAmount("支付 128 元")?.cents).toBe(12800);
-  expect(extractAmount("支付 128.00 元")?.cents).toBe(12800);
-  expect(extractAmount("没有金额")).toBe(null);
-});
-
 test("matches rules by sender and keyword", () => {
   const rules = defaultRules();
   expect(matchRule(bankMail, rules)?.id).toBe("bank");
@@ -60,21 +49,6 @@ test("matches rules by sender and keyword", () => {
   expect(matchRule(newsletter, rules)).toBe(null);
   const disabled = rules.map((r) => ({ ...r, enabled: r.id !== "bank" }));
   expect(matchRule(bankMail, disabled)).toBe(null);
-});
-
-test("parses a bank alert into an expense with merchant and category", () => {
-  const c = parseMail(bankMail, defaultRules(), account, "2026-12-02");
-  expect(c).toMatchObject({ kind: "expense", cents: 3850, category: "餐饮", note: "星巴克咖啡", date: "2026-12-01" });
-});
-
-test("treats a refund as income", () => {
-  const c = parseMail(refundMail, defaultRules(), account, "2026-12-02");
-  expect(c).toMatchObject({ kind: "income", cents: 9900, note: "京东商城" });
-});
-
-test("parses a receipt with the rule's fixed kind", () => {
-  const c = parseMail(appleMail, defaultRules(), account, "2026-12-02");
-  expect(c).toMatchObject({ kind: "expense", cents: 600, category: "购物" });
 });
 
 test("only filters by sender on the server when every rule names senders", () => {
@@ -88,7 +62,18 @@ test("helpers", () => {
   expect(sinceDate(1, new Date(2026, 11, 2))).toBe("1-Dec-2026");
 });
 
-const configured = { ...defaultSettings(), account: { ...account, user: "me@qq.com", password: "code" } };
+const analyze = (_cli: string, prompt: string) => {
+  const apple = prompt.includes("MXYZ");
+  const refund = prompt.includes("京东商城");
+  return JSON.stringify({ transactions: [{
+    kind: refund ? "refund" : "expense", currency: "CNY", cents: apple ? 600 : refund ? 9900 : 3850,
+    merchant: apple ? "Apple" : refund ? "京东商城" : "星巴克咖啡", date: "2026-12-01",
+    category: apple ? "购物" : refund ? "退款" : "餐饮", accountId: "acc-credit", ambiguities: [],
+    evidence: apple ? "合计 ¥6.00" : refund ? "退款入账人民币99.00元" : "消费人民币38.50元",
+  }] });
+};
+
+const configured = { ...defaultSettings(), cli: "pi", account: { ...account, user: "me@qq.com", password: "code" } };
 
 test("fetches, confirms one, dismisses another and does not re-import them", async () => {
   const calls: unknown[] = [];
@@ -96,7 +81,7 @@ test("fetches, confirms one, dismisses another and does not re-import them", asy
     storage: { [MAIL_SETTINGS_KEY]: JSON.stringify(configured) },
     modules: {
       "mail-native": {
-        "Mail.fetch": (o: unknown) => {
+        "Mail.analyze": analyze, "Mail.fetch": (o: unknown) => {
           calls.push(o);
           return [bankMail, refundMail, appleMail, newsletter];
         },
@@ -126,13 +111,14 @@ test("fetches, confirms one, dismisses another and does not re-import them", asy
   await app.press("id:back");
   await app.press("id:tab-home");
   expect(app.texts()).toContain("信用卡 · 星巴克咖啡");
-  expect(app.texts()).toContain("+99.00");
+  expect(entries.length).toBe(1);
+  expect(JSON.parse(app.storage()[BOOK_KEY]).entries.length).toBe(1);
 });
 
 test("auto-confirm puts recognised mail straight into the ledger", async () => {
   const app = await open("./App.tsx", {
     storage: { [MAIL_SETTINGS_KEY]: JSON.stringify({ ...configured, autoConfirm: true }) },
-    modules: { "mail-native": { "Mail.fetch": () => [bankMail] } },
+    modules: { "mail-native": { "Mail.analyze": analyze, "Mail.fetch": () => [bankMail] } },
   });
   await app.press("id:tab-me");
   await app.press("id:go-mail");
@@ -145,9 +131,10 @@ test("auto-fetch runs at launch", async () => {
   let n = 0;
   const app = await open("./App.tsx", {
     storage: { [MAIL_SETTINGS_KEY]: JSON.stringify({ ...configured, autoFetch: true }) },
-    modules: { "mail-native": { "Mail.fetch": () => (n++, [bankMail]) } },
+    modules: { "mail-native": { "Mail.analyze": analyze, "Mail.fetch": () => (n++, [bankMail]) } },
   });
   await app.waitUntil(() => n > 0);
+  expect(app.texts()).toContain("1");
   await app.press("id:tab-me");
   expect(app.texts()).toContain("1 笔待确认");
 });
@@ -185,7 +172,7 @@ test("edits rules and keeps them", async () => {
 test("edits a recognised mail before accepting it", async () => {
   const app = await open("./App.tsx", {
     storage: { [MAIL_SETTINGS_KEY]: JSON.stringify(configured) },
-    modules: { "mail-native": { "Mail.fetch": () => [appleMail] } },
+    modules: { "mail-native": { "Mail.analyze": analyze, "Mail.fetch": () => [appleMail] } },
   });
   await app.press("id:tab-me");
   await app.press("id:go-mail");
@@ -197,4 +184,22 @@ test("edits a recognised mail before accepting it", async () => {
   expect(app.texts()).toContain("没有待确认的账目");
   const entries = JSON.parse(app.storage()[BOOK_KEY]).entries;
   expect(entries[0]).toMatchObject({ category: "娱乐", cents: 600, source: "me@qq.com|INBOX|7|103" });
+});
+
+test("checks the selected CLI without sending an account or importing the sample", async () => {
+  let input = "";
+  const app = await open("./App.tsx", {
+    storage: { [MAIL_SETTINGS_KEY]: JSON.stringify(configured) },
+    modules: { "mail-native": { "Mail.analyze": (cli: string, prompt: string) => {
+      input = cli + " " + prompt;
+      return JSON.stringify({transactions:[{cents:1890}]});
+    } } },
+  });
+  await app.press("id:tab-me");
+  await app.press("id:go-mail");
+  await app.press("id:test-cli");
+  expect(input.startsWith("pi ")).toBe(true);
+  expect(input.includes(configured.account.user)).toBe(false);
+  expect(app.texts()).toContain("pi 测试通过，识别到消费 18.90 元");
+  expect(app.storage()[BOOK_KEY] ?? "").toBe("");
 });

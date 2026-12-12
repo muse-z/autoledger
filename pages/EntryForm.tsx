@@ -38,7 +38,7 @@ export function EntryForm(props: {
   const firstCategory = (k: Kind) => store.activeCategories(k)[0]?.name ?? "其他";
   const category = signal(init.category || firstCategory(init.kind === "income" ? "income" : "expense"));
   const activeAccounts = store.activeAccounts();
-  const accountId = signal(init.accountId && store.accounts().some((a) => a.id === init.accountId) ? init.accountId : DEFAULT_ACCOUNT_ID);
+  const accountId = signal(init.source && !init.accountId ? "" : init.accountId && store.accounts().some((a) => a.id === init.accountId) ? init.accountId : DEFAULT_ACCOUNT_ID);
   const toAccountId = signal(init.toAccountId ?? activeAccounts.find((a) => a.id !== accountId())?.id ?? DEFAULT_ACCOUNT_ID);
   const date = signal(init.date ?? todayString());
   const note = signal(init.note ?? "");
@@ -62,6 +62,10 @@ export function EntryForm(props: {
     }
     if (!isDate(date().trim())) {
       error.set("日期格式应为 YYYY-MM-DD");
+      return null;
+    }
+    if (!accountId()) {
+      error.set("请选择交易账户");
       return null;
     }
     if (kind() === "transfer" && toAccountId() === accountId()) {

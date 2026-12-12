@@ -20,10 +20,11 @@ import {
 import { Button, Card, Chip, IconBadge, IconButton, ProgressBar, Stat, TextInput } from "../ui";
 import { EntryList } from "./EntryList";
 
-const KIND_FILTERS: { value: TxKind | "all"; label: string }[] = [
+const KIND_FILTERS: { value: Filter["kind"]; label: string }[] = [
   { value: "all", label: "全部" },
   { value: "expense", label: "支出" },
   { value: "income", label: "收入" },
+  { value: "refund", label: "退款" },
   { value: "transfer", label: "转账" },
 ];
 
@@ -127,7 +128,7 @@ function FilterSummary(props: { c: HomeCtx }) {
       {() =>
         c.active() ? (
           <Text testID="filter-summary" class="px-1 text-sm text-muted-foreground">
-            {`找到 ${c.shown().length} 笔 · 支出 ${formatCents(c.shownSummary().expense)} · 收入 ${formatCents(c.shownSummary().income)}`}
+            {`${c.app.filter().range ? c.app.filter().range!.name + " · " : ""}找到 ${c.shown().length} 笔 · 支出 ${formatCents(c.shownSummary().expense)} · 收入 ${formatCents(c.shownSummary().income)}${c.shownSummary().refund ? " · 退款 " + formatCents(c.shownSummary().refund) : ""}`}
           </Text>
         ) : null
       }

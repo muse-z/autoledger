@@ -44,7 +44,7 @@ function EntryGroups(props: { app: AppCtx; entries: Entry[] }) {
             <View class="flex-row items-center justify-between px-1">
               <Text class="text-xs font-medium text-muted-foreground">{dayLabel(g.date)}</Text>
               <Text class="text-xs tabular-nums text-muted-foreground">
-                {[g.expense ? `支 ${formatCents(g.expense)}` : "", g.income ? `收 ${formatCents(g.income)}` : ""].filter(Boolean).join("   ")}
+                {[g.expense ? `支 ${formatCents(g.expense)}` : "", g.income ? `收 ${formatCents(g.income)}` : "", g.refund ? `退 ${formatCents(g.refund)}` : ""].filter(Boolean).join("   ")}
               </Text>
             </View>
             <Card flush class="overflow-hidden">

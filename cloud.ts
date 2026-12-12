@@ -122,6 +122,7 @@ export function createCloudSync(store: Store) {
 
   const upload = async (): Promise<string> => {
     for (let round = 0; round < MAX_ROUNDS; round++) {
+      await store.flush();
       const dirty = dirtyRecords(store.book(), store.meta(), synced, pushQueue);
       pushQueue = new Set();
       if (!dirty.length) return "";
@@ -151,6 +152,7 @@ export function createCloudSync(store: Store) {
     if (fetch) problem = handle(await CloudKit.fetch());
     if (!enabled()) return;
     if (!problem) problem = await upload();
+    await store.flush();
     saveSynced();
     if (!enabled()) return;
     if (problem) return set("error", problem);

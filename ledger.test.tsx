@@ -62,7 +62,7 @@ test("transfers move money between accounts but are not income or expense", () =
     e({ kind: "expense", cents: 3000, accountId: "acc-credit" }),
     e({ kind: "transfer", cents: 3000, category: "", accountId: "acc-debit", toAccountId: "acc-credit" }),
   ];
-  expect(summarize(es)).toEqual({ income: 10000, expense: 3000, balance: 7000 });
+  expect(summarize(es)).toEqual({ income: 10000, expense: 3000, refund: 0, balance: 7000 });
   const bal = accountBalances(accounts, es);
   expect(bal.get("acc-debit")).toBe(7000);
   expect(bal.get("acc-credit")).toBe(0);

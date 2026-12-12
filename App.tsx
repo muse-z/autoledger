@@ -1,4 +1,6 @@
-import { type JSX, mount, platform, Scroll, signal, Text, View } from "nsh";
+import process from "process";
+import { OverviewPage } from "./pages/Phone";
+import { type JSX, Keyboard, mount, platform, Scroll, signal, Text, View } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { titleBar, Window } from "nsh/desktop";
 import { type AppCtx, type Route, type Tab } from "./context";
@@ -18,6 +20,10 @@ import { Badge, Button, Icon, IconButton, type IconName, PageHeader, Pressable, 
 // ---------- 标题 ----------
 
 const TAB_INFO: Record<Tab, { label: string; icon: IconName; hint?: string }> = {
+  overview: { label: "概览", icon: "trending-up", hint: "结余与消费分布" },
+  review: { label: "待确认", icon: "inbox", hint: "核对有歧义的账目" },
+  models: { label: "AI 模型", icon: "sparkles", hint: "本地 CLI 订阅" },
+  rules: { label: "解析规则", icon: "sliders-horizontal", hint: "选择需要解析的邮件" },
   home: { label: "明细", icon: "receipt", hint: "按天查看每一笔收支" },
   stats: { label: "统计", icon: "chart-pie", hint: "分类构成与收支趋势" },
   accounts: { label: "账户", icon: "wallet", hint: "余额、净资产与账户流水" },
@@ -25,19 +31,21 @@ const TAB_INFO: Record<Tab, { label: string; icon: IconName; hint?: string }> = 
   categories: { label: "分类", icon: "layout-grid", hint: "添加、改名、排序、隐藏分类" },
   budget: { label: "预算", icon: "target", hint: "每月总预算与分类预算" },
   recurring: { label: "周期账单", icon: "repeat", hint: "房租、订阅、工资等自动记账" },
-  mail: { label: "邮件导入", icon: "mail", hint: "从邮箱自动识别账单" },
+  mail: { label: "邮箱管理", icon: "mail", hint: "从邮箱自动识别账单" },
   sync: { label: "iCloud 同步", icon: "cloud", hint: "在你的设备之间同步账本" },
   data: { label: "导入导出", icon: "hard-drive-download", hint: "CSV、备份与恢复" },
 };
 
-const MOBILE_TABS: Tab[] = ["home", "stats", "accounts", "me"];
+const MOBILE_TABS: Tab[] = ["overview", "home", "stats", "me"];
 const DESKTOP_GROUPS: { title: string; tabs: Tab[] }[] = [
-  { title: "账本", tabs: ["home", "stats", "accounts"] },
+  { title: "账本", tabs: ["overview", "home", "stats", "accounts"] },
+  { title: "智能记账", tabs: ["review", "mail", "rules", "models"] },
   { title: "管理", tabs: ["categories", "budget", "recurring"] },
-  { title: "数据", tabs: ["mail", "sync", "data"] },
+  { title: "数据", tabs: ["sync", "data"] },
 ];
 
 const SUB_TITLES: Partial<Record<Route["name"], string>> = {
+  accounts: "账户",
   categories: "分类管理",
   budget: "预算",
   recurring: "周期账单",
@@ -58,6 +66,8 @@ function routeTitle(app: AppCtx, r: Route): string {
 
 function tabContent(app: AppCtx, tab: Tab): JSX.Element {
   switch (tab) {
+    case "overview":
+      return <OverviewPage app={app} />;
     case "home":
       return <HomePage app={app} />;
     case "stats":
@@ -70,8 +80,11 @@ function tabContent(app: AppCtx, tab: Tab): JSX.Element {
       return <BudgetPage app={app} />;
     case "recurring":
       return <RecurringPage app={app} />;
+    case "models":
+    case "rules":
+    case "review":
     case "mail":
-      return <MailPage mail={app.mail} onEdit={(c) => app.nav.push(mailDraftRoute(c))} />;
+      return <MailPage section={app.desktop ? tab : undefined} mail={app.mail} onEdit={(c) => app.nav.push(mailDraftRoute(c))} />;
     case "data":
       return <DataPage app={app} />;
     case "sync":
@@ -85,7 +98,7 @@ function mailDraftRoute(c: Parameters<NonNullable<Parameters<typeof MailPage>[0]
   return {
     name: "edit",
     mailKey: c.key,
-    draft: { kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
+    draft: { source: c.key, kind: c.suggestedKind ?? c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
   };
 }
 
@@ -111,7 +124,7 @@ function routeContent(app: AppCtx, route: Route): JSX.Element {
 function SidebarItem(props: { app: AppCtx; tab: Tab }) {
   const info = TAB_INFO[props.tab];
   const selected = () => props.app.tab() === props.tab;
-  const count = () => (props.tab === "mail" ? props.app.mail.pending().length : 0);
+  const count = () => (props.tab === "review" ? props.app.mail.pending().length : 0);
   return (
     <Pressable
       testID={`nav-${props.tab}`}
@@ -142,7 +155,7 @@ function Sidebar(props: { app: AppCtx }) {
         </View>
       </View>
       <Button testID="fab-add" variant="primary" icon="plus" label="记一笔" onPress={() => app.nav.push({ name: "edit" })} />
-      <View class="flex-1 gap-4">
+      <Scroll class="flex-1" contentClass="gap-4">
         {DESKTOP_GROUPS.map((g) => (
           <View class="gap-0.5">
             <Text class="px-2.5 pb-1 text-xs font-medium text-muted-foreground">{g.title}</Text>
@@ -151,7 +164,7 @@ function Sidebar(props: { app: AppCtx }) {
             ))}
           </View>
         ))}
-      </View>
+      </Scroll>
       <View class="gap-1 px-1.5">
         {() => (app.cloud.enabled() ? <CloudStatusLine app={app} size="sm" /> : null)}
         <Text class="text-xs text-muted-foreground">{`${app.store.entries().length} 笔记录 · ${app.store.accounts().length} 个账户`}</Text>
@@ -176,6 +189,7 @@ function DesktopSection(props: { app: AppCtx }) {
                 {info.hint ? <Text class="text-sm text-muted-foreground">{info.hint}</Text> : null}
               </View>
               <Scroll class="flex-1" contentClass="gap-5 p-6">
+                {() => props.app.store.error() ? <Text class="text-destructive">{props.app.store.error()}</Text> : null}
                 {tabContent(props.app, tab)}
               </Scroll>
             </View>
@@ -220,16 +234,16 @@ function DesktopShell(props: { app: AppCtx }) {
 function MobileTabBar(props: { app: AppCtx }) {
   const { app } = props;
   return (
-    <View class="flex-row border-t border-border bg-card pb-[env(safe-area-inset-bottom)]">
+    <View class="flex-row border-t border-border bg-card mb-[env(keyboard-inset-height)] pb-[env(safe-area-inset-bottom)]">
       {MOBILE_TABS.map((t) => {
-        const info = TAB_INFO[t];
+        const info = t === "home" ? {...TAB_INFO.home, label:"流水"} : TAB_INFO[t];
         const selected = () => app.tab() === t;
         return (
           <Pressable
             testID={`tab-${t}`}
             accessibilityLabel={info.label}
             selected={selected()}
-            onPress={() => app.tab.set(t)}
+            onPress={() => { Keyboard.dismiss(); app.tab.set(t); }}
             selectedLook="none"
             class="flex-1 items-center gap-1 pt-2 pb-1.5"
           >
@@ -250,12 +264,13 @@ function MobileTabs(props: { app: AppCtx }) {
   return (
     <NavPage title="记账本" headerVisible={false}>
       <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-        <Scroll class="flex-1" contentClass="gap-4 px-4 pt-3 pb-28">
+        <Scroll testID="phone-scroll" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" class="flex-1" contentClass="gap-4 px-4 pt-3 pb-28">
           {() => {
             const tab = app.tab();
             const fade = enterFade();
             return (
               <View class="gap-4" style={fade.style}>
+                {() => app.store.error() ? <Text class="text-destructive">{app.store.error()}</Text> : null}
                 {tab !== "home" ? <Text role="header" class="px-1 pt-1 text-2xl font-bold text-foreground">{TAB_INFO[tab].label}</Text> : null}
                 {tabContent(app, tab)}
               </View>
@@ -263,7 +278,7 @@ function MobileTabs(props: { app: AppCtx }) {
           }}
         </Scroll>
         {() =>
-          app.tab() === "home" ? (
+          (app.tab() === "home" || app.tab() === "overview") ? (
             <View class="absolute bottom-24 right-5 rounded-full shadow-lg">
               <IconButton testID="fab-add" icon="plus" variant="primary" size="xl" round accessibilityLabel="记一笔" onPress={() => app.nav.push({ name: "edit" })} />
             </View>
@@ -302,11 +317,11 @@ function App() {
   // 周期账单的补记等 iCloud 先同步一次再做（见 cloud.start）。
   const store = createStore({ manualCatchUp: true });
   const cloud = createCloudSync(store);
-  void cloud.start().finally(() => store.catchUpRecurring());
+  void cloud.start().then(() => store.catchUpRecurring()).catch(() => store.error.set("初始化失败，请检查本机存储"));
   const nav = createNavStack<Route>([{ name: "tabs" }]);
-  const mail = createMailController({ entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
+  const mail = createMailController({ ready: store.ready, categories: store.categories, entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
   const desktop = platform.desktop;
-  const tab = signal<Tab>("home");
+  const tab = signal<Tab>(process.platform === "ios" ? "overview" : "home");
   const app: AppCtx = {
     store,
     nav,
@@ -320,7 +335,7 @@ function App() {
       if (desktop) {
         nav.popToRoot();
         tab.set(t);
-      } else if (t === "home" || t === "stats" || t === "accounts" || t === "me") {
+      } else if (t === "home" || t === "stats" || t === "overview" || t === "models" || t === "rules" || t === "review" || t === "me") {
         tab.set(t);
       } else {
         nav.push({ name: t });

@@ -60,7 +60,7 @@ export function StatsPage(props: { app: AppCtx }) {
         <Stat label="笔数" value={String(cats().reduce((n, c) => n + c.count, 0))} align="center" />
         <Stat label="日均" value={formatCents(Math.round(total() / Math.max(1, days())))} align="end" />
       </View>
-      <Text class="text-xs text-muted-foreground">{`结余 ${formatCents(summary().balance)}（收入 ${formatCents(summary().income)} − 支出 ${formatCents(summary().expense)}）`}</Text>
+      <Text class="text-xs text-muted-foreground">{`结余 ${formatCents(summary().balance)}（收入 ${formatCents(summary().income)} + 退款 ${formatCents(summary().refund)} − 支出 ${formatCents(summary().expense)}）`}</Text>
     </Card>
   );
 

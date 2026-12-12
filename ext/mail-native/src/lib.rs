@@ -1,6 +1,9 @@
 //! 记账本的邮件扩展：通过 IMAP（TLS）拉取邮件，解码成纯文本交给 TSX 识别账单。
 //! TSX 层的 `net` 只有明文 TCP，做不了 TLS，所以收信放在 Rust 里。
 
+#[cfg(target_os = "macos")]
+mod cli;
+
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
@@ -24,6 +27,8 @@ pub struct FetchOptions {
     pub user: String,
     /// 密码或授权码（QQ、163 等需要在网页版开启 IMAP 后生成的授权码）。
     pub password: String,
+    #[prop(default)]
+    pub keychain: bool,
     /// 邮箱文件夹，默认 INBOX。
     #[prop(default = String::from("INBOX"))]
     pub mailbox: String,
@@ -32,7 +37,9 @@ pub struct FetchOptions {
     /// 只取 UID 大于它的邮件（增量拉取），0 表示不限。
     #[prop(default)]
     pub after_uid: u32,
-    /// 最多取最新的几封，默认 100。
+    #[prop(default)]
+    pub expected_validity: u32,
+    /// 按 UID 升序取下一页，默认 100。
     #[prop(default = 100)]
     pub limit: u32,
     /// 只取发件人包含其中任一字符串的邮件（服务器端 FROM 过滤）；空则不限。
@@ -63,6 +70,40 @@ pub struct Mail;
 
 #[module]
 impl Mail {
+    /// Mac SQLite snapshot. Empty input reads the latest committed revision.
+    pub async fn book(body: String) -> Result<String, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(cli::book(&body));
+            });
+            rx.await.map_err(|_| "账本线程退出".to_string())?
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = body;
+            Err("此平台使用设备存储".into())
+        }
+    }
+
+    /// 用本机 CLI 解析交易或生成邮件筛选规则。
+    pub async fn analyze(provider: String, prompt: String) -> Result<String, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(cli::run(&provider, &prompt));
+            });
+            rx.await.map_err(|_| "解析线程退出".to_string())?
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (provider, prompt);
+            Err("请在 Mac 上运行本地 AI".into())
+        }
+    }
+
     /// 连接邮箱，按条件拉取邮件并解码。在后台线程中进行，不会卡住界面。
     pub async fn fetch(options: FetchOptions) -> Result<Vec<MailMessage>, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
@@ -72,12 +113,13 @@ impl Mail {
         rx.await.map_err(|_| "收信线程意外退出".to_string())?
     }
 
-    /// 只登录再退出，用来检查服务器、账号和授权码是否正确。
-    pub async fn test(options: FetchOptions) -> Result<(), String> {
+    /// 验证登录后才允许更新本机钥匙串。
+    pub async fn test(options: FetchOptions) -> Result<bool, String> {
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let result = connect(&options).map(|mut session| {
+            let result = connect(&options).and_then(|mut session| {
                 let _ = session.logout();
+                credentials::remember(&options)
             });
             let _ = tx.send(result);
         });
@@ -85,15 +127,19 @@ impl Mail {
     }
 }
 
+mod credentials;
+mod paging;
+
 type Session = imap::Session<native_tls::TlsStream<TcpStream>>;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 fn connect(o: &FetchOptions) -> Result<Session, String> {
     let host = o.host.trim();
-    if host.is_empty() || o.user.trim().is_empty() || o.password.is_empty() {
+    if host.is_empty() || o.user.trim().is_empty() {
         return Err("请填写服务器、账号和授权码".into());
     }
+    let password = credentials::resolve(o)?;
     let port = u16::try_from(o.port).map_err(|_| "端口不正确".to_string())?;
     let addr = (host, port)
         .to_socket_addrs()
@@ -108,7 +154,7 @@ fn connect(o: &FetchOptions) -> Result<Session, String> {
     let mut client = imap::Client::new(stream);
     client.read_greeting().map_err(|e| format!("服务器没有正常响应：{e}"))?;
     let mut session = client
-        .login(o.user.trim(), &o.password)
+        .login(o.user.trim(), &password)
         .map_err(|(e, _)| format!("登录失败，请检查账号和授权码（不是登录密码）：{e}"))?;
     // 163/126 要求客户端先发 ID（RFC 2971），否则 SELECT 会报 Unsafe Login；其他服务器忽略即可。
     let _ = session.run_command_and_check_ok(r#"ID ("name" "autoledger" "version" "1.0")"#);
@@ -121,10 +167,13 @@ fn quote(s: &str) -> String {
 
 /// 由参数拼出 UID SEARCH 条件（仅 ASCII 的发件人进服务器端过滤，其余留给 TSX）。
 fn search_query(o: &FetchOptions) -> String {
-    let mut q = format!("SINCE {}", o.since.trim());
-    if o.after_uid > 0 {
-        q = format!("UID {}:* {q}", o.after_uid.saturating_add(1));
-    }
+    // The date window applies only to initial sync. An advancing SINCE
+    // would discard earlier unseen UIDs after a long sleep or slow backfill.
+    let mut q = if o.after_uid > 0 {
+        format!("UID {}:*", o.after_uid.saturating_add(1))
+    } else {
+        format!("SINCE {}", o.since.trim())
+    };
     let senders: Vec<&str> = o
         .senders
         .iter()
@@ -150,18 +199,13 @@ fn fetch_blocking(o: &FetchOptions) -> Result<Vec<MailMessage>, String> {
         let mailbox = session
             .examine(quote(o.mailbox.trim()))
             .map_err(|e| format!("打开文件夹 {} 失败：{e}", o.mailbox))?;
-        let uid_validity = mailbox.uid_validity.unwrap_or(0);
-        let mut uids: Vec<u32> = session
-            .uid_search(search_query(o))
-            .map_err(|e| format!("搜索邮件失败：{e}"))?
-            .into_iter()
-            .filter(|&u| u > o.after_uid)
-            .collect();
-        uids.sort_unstable();
-        let keep = o.limit.max(1) as usize;
-        if uids.len() > keep {
-            uids.drain(..uids.len() - keep);
-        }
+        let uid_validity = mailbox.uid_validity.ok_or("缺少 UIDVALIDITY")?;
+        let mut options = o.clone();
+        options.after_uid = paging::cursor(o.expected_validity, uid_validity, o.after_uid);
+        let ids = session
+            .uid_search(search_query(&options))
+            .map_err(|e| format!("搜索邮件失败：{e}"))?;
+        let uids = paging::page(ids, options.after_uid, o.limit);
         if uids.is_empty() {
             return Ok(Vec::new());
         }
@@ -199,6 +243,9 @@ fn fetch_blocking(o: &FetchOptions) -> Result<Vec<MailMessage>, String> {
             });
         }
         out.sort_by_key(|m| m.uid);
+        if !out.iter().map(|m| m.uid).eq(uids) {
+            return Err("邮件下载或解码不完整，保留原进度".into());
+        }
         Ok(out)
     })();
     let _ = session.logout();
@@ -215,9 +262,11 @@ mod tests {
             port: 993,
             user: "u".into(),
             password: "p".into(),
+            keychain: false,
             mailbox: "INBOX".into(),
             since: "1-Dec-2026".into(),
             after_uid: 0,
+            expected_validity: 0,
             limit: 100,
             senders: vec![],
         }
@@ -233,7 +282,7 @@ mod tests {
         let o = FetchOptions { after_uid: 41, senders: vec!["cmbchina.com".into(), "apple.com".into(), "alipay".into()], ..opts() };
         assert_eq!(
             search_query(&o),
-            r#"UID 42:* SINCE 1-Dec-2026 OR FROM "cmbchina.com" OR FROM "apple.com" FROM "alipay""#
+            r#"UID 42:* OR FROM "cmbchina.com" OR FROM "apple.com" FROM "alipay""#
         );
     }
 

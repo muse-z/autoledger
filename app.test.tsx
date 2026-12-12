@@ -19,6 +19,7 @@ test("adds an expense from the + button and shows it grouped by day", async () =
   await app.type("id:note", "地铁");
   await app.type("id:tags", "#通勤");
   await app.press("id:save");
+  await app.waitFor("id:fab-add");
   expect(app.texts()).toContain("交通");
   expect(app.texts()).toContain("支付宝 · 地铁 · #通勤");
   expect(app.texts()).toContain("-25.80");
@@ -56,6 +57,7 @@ test("transfer between accounts updates balances, not income/expense", async () 
   const b = emptyBook();
   b.accounts = b.accounts.map((a) => (a.id === "acc-debit" ? { ...a, initialCents: 100000 } : a));
   const app = await open("./App.tsx", { storage: { [BOOK_KEY]: JSON.stringify(b) } });
+  await app.press("id:tab-me");
   await app.press("id:tab-accounts");
   expect(app.texts()).toContain("1,000.00");
   await app.press("id:transfer");
@@ -65,6 +67,7 @@ test("transfer between accounts updates balances, not income/expense", async () 
   await app.press("id:save");
   expect(app.texts()).toContain("800.00");
   expect(app.texts()).toContain("200.00");
+  await app.press("id:back");
   await app.press("id:tab-home");
   expect(app.texts()).toContain("储蓄卡 → 支付宝");
   expect(app.value("id:sum-expense") ?? app.texts()).toBeTruthy();
@@ -74,6 +77,7 @@ test("transfer between accounts updates balances, not income/expense", async () 
 
 test("rejects a transfer to the same account", async () => {
   const app = await open("./App.tsx");
+  await app.press("id:tab-me");
   await app.press("id:tab-accounts");
   await app.press("id:transfer");
   await app.press("id:from-acc-cash");
@@ -85,6 +89,7 @@ test("rejects a transfer to the same account", async () => {
 
 test("adds an account with an opening balance and archives it", async () => {
   const app = await open("./App.tsx");
+  await app.press("id:tab-me");
   await app.press("id:tab-accounts");
   await app.press("id:add-account");
   await app.type("id:account-name", "招行信用卡");
@@ -138,7 +143,7 @@ test("budget shows remaining and overspend on the home page", async () => {
   await app.type("id:budget-total", "100");
   await app.type("id:budget-餐饮", "200");
   expect(snap(app).budget).toEqual({ totalCents: 10000, categories: { 餐饮: 20000 } });
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
   expect(app.texts()).toContain("已超支 50.00");
 });
@@ -200,12 +205,12 @@ test("CSV export (desktop only) falls back to the clipboard", async () => {
   if (exported !== null) expect(exported).toContain("午饭");
 });
 
-test("phone layout has bottom tabs and no import/export", async () => {
+test("phone layout has bottom tabs and manual import", async () => {
   const app = await open("./App.tsx");
   await app.waitFor("id:tab-home");
   expect(app.count("id:nav-home")).toBe(0);
   await app.press("id:tab-me");
-  expect(app.count("id:go-data")).toBe(0);
+  expect(app.count("id:go-data")).toBe(1);
   expect(app.count("id:go-categories")).toBe(1);
 });
 
@@ -235,4 +240,20 @@ test("desktop layout: sidebar sections, entries table, add from the sidebar", as
   expect(app.texts()).toContain("42.00");
   await app.press("id:nav-home");
   await app.waitFor("id:entry-a");
+});
+
+test("Mac navigation separates models, rules, mailbox and review", async () => {
+  const app = await open("./App.tsx", { platform:"macos", width:1320, height:820 });
+  await app.press("id:nav-models");
+  await app.waitFor("id:test-cli");
+  expect(app.count("id:password")).toBe(0);
+  await app.press("id:nav-rules");
+  await app.waitFor("id:add-rule");
+  await app.press("id:nav-mail");
+  await app.waitFor("id:fetch");
+  expect(app.count("id:add-rule")).toBe(0);
+  await app.press("id:nav-review");
+  expect(app.texts()).toContain("没有待确认的账目");
+  await app.press("id:nav-overview");
+  await app.waitFor("id:segment-累计");
 });

@@ -1,3 +1,5 @@
+import process from "process";
+import { Mail } from "mail-native";
 // 账本状态：一个 Book 信号 + 修改它的动作，每次修改都写入本机存储。
 // 每次保存还会比较前后两本账，给变了的记录打同步时间戳（sync.ts），iCloud 同步靠它合并。
 
@@ -34,16 +36,43 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
   const loaded = signal(false);
   const error = signal("");
 
+  const sqlite = process.platform === "macos" && !!process.dataDir;
+  let tail = Promise.resolve();
+  let initialized = false;
+  let committed = { book: book(), meta: meta() };
   const persist = (next: Book, nextMeta: SyncMeta) => {
-    Storage.setItem(BOOK_KEY, JSON.stringify(next)).catch(() => error.set("保存失败：存储空间不足"));
-    if (nextMeta !== meta()) Storage.setItem(SYNC_META_KEY, JSON.stringify(nextMeta)).catch(() => {});
+    if (!initialized) throw Error("账本尚未成功读取");
     book.set(next);
     meta.set(nextMeta);
+    const write = tail.then(async () => {
+      if (sqlite) {
+        // 同一 SQLite 快照包含账本、版本戳和删除标记。旧快照没有 syncMeta。
+        await Mail.book(JSON.stringify({ ...next, syncMeta: nextMeta }));
+      } else {
+        await Storage.setItem(BOOK_KEY, JSON.stringify(next));
+        await Storage.setItem(SYNC_META_KEY, JSON.stringify(nextMeta));
+      }
+      committed = { book: next, meta: nextMeta };
+      error.set("");
+    });
+    tail = write.catch(() => {
+      if (book() === next) {
+        book.set(committed.book);
+        meta.set(committed.meta);
+      }
+      error.set("保存失败，请检查本机存储");
+    });
+    return write;
+  };
+  const flush = async () => {
+    await tail;
+    if (error()) throw Error(error());
   };
   const save = (next: Book) => {
     const nextMeta = stampChanges(book(), next, meta(), Date.now());
-    persist(next, nextMeta);
+    const write = persist(next, nextMeta);
     localRevision.update((n) => n + 1);
+    return write;
   };
   /** 写入同步合并的结果：不打时间戳，也不算本机修改。 */
   const applySynced = (next: Book, nextMeta: SyncMeta) => persist(next, nextMeta);
@@ -58,15 +87,24 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
     return r.entries.length;
   };
 
-  const ready = Promise.all([Storage.getItem(BOOK_KEY), Storage.getItem(STORAGE_KEY), Storage.getItem(SYNC_META_KEY)]).then(([rawBook, rawV1, rawMeta]) => {
+  const ready = (async () => {
+    const snapshot = sqlite ? await Mail.book("") : "";
+    const rawBook = snapshot || await Storage.getItem(BOOK_KEY);
+    const rawV1 = rawBook ? null : await Storage.getItem(STORAGE_KEY);
     const b = decodeBook(rawBook, rawV1);
+    const parsed = rawBook ? JSON.parse(rawBook) : null;
+    if (rawBook && (parsed?.version !== 2 || parsed.entries?.length !== b.entries.length))
+      throw Error("账本校验失败");
+    const rawMeta = snapshot ? JSON.stringify(parsed.syncMeta ?? null) : await Storage.getItem(SYNC_META_KEY);
     meta.set(decodeMeta(rawMeta));
     book.set(b);
-    if (!rawBook && rawV1) save(b); // 从 v1 迁移后立即写成 v2
-    // 开了 iCloud 同步时，由同步先拉一次再补记，避免两台设备各补一遍、或补回另一台已删的记录。
+    committed = {book:b, meta:meta()};
+    initialized = true;
+    if (!snapshot && ((sqlite && rawBook) || rawV1)) await persist(b, meta());
     if (!options.manualCatchUp) catchUpRecurring();
     loaded.set(true);
-  });
+  })();
+  ready.catch(() => { initialized = false; error.set("账本读取失败，已停止写入"); });
 
   const entries = computed(() => book().entries);
   const accounts = computed(() => book().accounts);
@@ -181,6 +219,7 @@ export function createStore(options: { manualCatchUp?: boolean } = {}) {
     meta,
     localRevision,
     applySynced,
+    flush,
     loaded,
     error,
     ready,
