@@ -1,5 +1,7 @@
 // 账本状态：一个 Book 信号 + 修改它的动作，每次修改都写入本机存储。
 
+import process from "process";
+import { Mail } from "mail-native";
 import { computed, signal, Storage } from "nsh";
 import {
   type Account,
@@ -28,9 +30,16 @@ export function createStore() {
   const loaded = signal(false);
   const error = signal("");
 
+  // Serialize database writes. A slow older snapshot must never overwrite a newer one.
+  const sqlite = process.platform === "macos" && !!process.dataDir;
+  let tail = Promise.resolve();
   const save = (next: Book) => {
+    const previous = book();
     book.set(next);
-    Storage.setItem(BOOK_KEY, JSON.stringify(next)).catch(() => error.set("保存失败：存储空间不足"));
+    const body = JSON.stringify(next);
+    const write = sqlite ? tail.then(async () => { await Mail.book(body); }) : Storage.setItem(BOOK_KEY, body);
+    tail = write.catch(() => { if (book() === next) book.set(previous); error.set("保存失败，请先导出备份并检查本机存储"); });
+    return write;
   };
   const update = (fn: (b: Book) => Book) => save(fn(book()));
 
@@ -43,13 +52,19 @@ export function createStore() {
     return r.entries.length;
   };
 
-  const ready = Promise.all([Storage.getItem(BOOK_KEY), Storage.getItem(STORAGE_KEY)]).then(([rawBook, rawV1]) => {
+  const ready = (async () => {
+    const snapshot = sqlite ? await Mail.book("") : "";
+    const rawBook = snapshot || await Storage.getItem(BOOK_KEY);
+    const rawV1 = rawBook ? null : await Storage.getItem(STORAGE_KEY);
     const b = decodeBook(rawBook, rawV1);
+    if (rawBook && JSON.parse(rawBook)?.entries?.length !== b.entries.length)
+      throw Error("账本校验失败，已停止写入");
     book.set(b);
-    if (!rawBook && rawV1) save(b); // 从 v1 迁移后立即写成 v2
+    if (!snapshot && ((sqlite && rawBook) || rawV1)) await save(b);
     catchUpRecurring();
     loaded.set(true);
-  });
+  })();
+  ready.catch(() => error.set("账本读取失败，已停止写入，请检查本地数据库"));
 
   const entries = computed(() => book().entries);
   const accounts = computed(() => book().accounts);

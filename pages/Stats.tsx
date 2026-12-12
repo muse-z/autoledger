@@ -1,3 +1,4 @@
+import process from "process";
 import { computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Bar, Pie, Plot, PlotAxis } from "nsh/base/plot";
@@ -33,7 +34,8 @@ export function StatsPage(props: { app: AppCtx }) {
   const shift = (d: number) => month.update((m) => shiftMonth(m, period() === "month" ? d : d * 12));
   const drill = (category: string) => {
     filter.set({ ...EMPTY_FILTER, kind: kind(), category });
-    tab.set("home");
+    if (process.platform === "ios") props.app.nav.push({name:"details"});
+    else tab.set("home");
   };
 
   return (

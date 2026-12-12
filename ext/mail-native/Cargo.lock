@@ -827,9 +827,14 @@ version = "0.1.0"
 dependencies = [
  "futures-channel",
  "imap",
+ "libc",
  "mail-parser",
  "native-tls",
  "nsh-core",
+ "security-framework",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

@@ -19,6 +19,7 @@ test("adds an expense from the + button and shows it grouped by day", async () =
   await app.type("id:note", "地铁");
   await app.type("id:tags", "#通勤");
   await app.press("id:save");
+  await app.waitFor("id:fab-add");
   expect(app.texts()).toContain("交通");
   expect(app.texts()).toContain("支付宝 · 地铁 · #通勤");
   expect(app.texts()).toContain("-25.80");
@@ -137,7 +138,7 @@ test("budget shows remaining and overspend on the home page", async () => {
   await app.type("id:budget-total", "100");
   await app.type("id:budget-餐饮", "200");
   expect(snap(app).budget).toEqual({ totalCents: 10000, categories: { 餐饮: 20000 } });
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
   expect(app.texts()).toContain("已超支 50.00");
 });

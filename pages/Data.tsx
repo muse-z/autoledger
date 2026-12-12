@@ -1,19 +1,19 @@
+import { legacyPreview, type ImportPreview } from "../legacy";
 import { writeFile } from "fs/promises";
-import { Clipboard, Picker, Share, signal, Text, View } from "nsh";
+import { Clipboard, Picker, signal, Text, View } from "nsh";
 import process from "process";
 import { type AppCtx } from "../context";
-import { type CsvImport, fromCsv, newId, todayString, toCsv } from "../ledger";
+import { formatCents, fromCsv, newId, todayString, toCsv } from "../ledger";
 import { Card, SecondaryButton } from "../ui";
 
-/** 把文本写到应用数据目录并弹出系统分享；没有文件系统时复制到剪贴板。 */
-async function exportText(fileName: string, text: string, title: string): Promise<string> {
+/** 把文本写到应用数据目录；没有文件系统时复制到剪贴板。 */
+async function exportText(fileName: string, text: string): Promise<string> {
   const dir = process.dataDir;
   if (dir) {
     try {
       const path = `${dir}/${fileName}`;
       await writeFile(path, text);
-      const r = await Share.show({ title, files: [path] });
-      return r.action === "shared" ? `已导出 ${fileName}` : `已保存到 ${path}`;
+      return `已保存到 ${path}`;
     } catch {
       // 落到剪贴板
     }
@@ -33,7 +33,7 @@ export function DataPage(props: { app: AppCtx }) {
   const { store } = props.app;
   const status = signal("");
   const error = signal("");
-  const preview = signal<CsvImport | null>(null);
+  const preview = signal<ImportPreview | null>(null);
   const confirmRestore = signal<string | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
@@ -52,15 +52,21 @@ export function DataPage(props: { app: AppCtx }) {
         <SecondaryButton
           testID="export-csv"
           label="导出 CSV（Excel / Numbers 可打开）"
-          onPress={() => run(async () => status.set(await exportText(`记账本-${todayString()}.csv`, "﻿" + toCsv(store.entries(), store.accounts()), "记账本 CSV")))}
+          onPress={() => run(async () => status.set(await exportText(`记账本-${todayString()}.csv`, "﻿" + toCsv(store.entries(), store.accounts()))))}
         />
         <SecondaryButton
           testID="backup"
           label="完整备份（含账户、分类、预算、周期账单）"
-          onPress={() => run(async () => status.set(await exportText(`记账本备份-${todayString()}.json`, store.backupJson(), "记账本备份")))}
+          onPress={() => run(async () => status.set(await exportText(`记账本备份-${todayString()}.json`, store.backupJson())))}
         />
       </Card>
       <Card title="导入">
+        <SecondaryButton label="导入旧版账本.json" onPress={() => run(async () => {
+          preview.set(null);
+          const text = await pickText("json");
+          if (text !== null) preview.set(legacyPreview(text, store.book()));
+        })} />
+        <Text class="text-xs text-muted-foreground">旧账归入独立历史账户，不计入净资产。退款按收入分类并加标签。已导入或缺金额的记录会跳过。</Text>
         <SecondaryButton
           testID="import-csv"
           label="从 CSV 导入"
@@ -74,22 +80,28 @@ export function DataPage(props: { app: AppCtx }) {
         />
         {() => {
           const p = preview();
+          const totals = p?.legacy;
           if (!p) return null;
           return (
             <View class="gap-2 rounded-lg bg-muted/40 p-3">
               <Text testID="import-preview" class="text-sm text-foreground">
-                {`将导入 ${p.entries.length} 笔记录${p.newAccounts.length ? `，新建账户 ${p.newAccounts.map((a) => a.name).join("、")}` : ""}${p.newCategories.length ? `，新建分类 ${p.newCategories.map((c) => c.name).join("、")}` : ""}${p.skipped ? `；${p.skipped} 行无法识别，已跳过` : ""}`}
+                {`将导入 ${p.entries.length} 笔记录${p.newAccounts.length ? `，新建账户 ${p.newAccounts.map((a) => a.name).join("、")}` : ""}${p.newCategories.length ? `，新建分类 ${p.newCategories.map((c) => c.name).join("、")}` : ""}${!totals && p.skipped ? `；${p.skipped} 行无法识别，已跳过` : ""}`}
               </Text>
+              {totals ? <View class="gap-1">
+                <Text class="text-sm text-foreground">{`消费 ${formatCents(totals.expense)} · 退款 ${formatCents(totals.refund)} · 收入 ${formatCents(totals.income)}`}</Text>
+                <Text class="text-sm text-foreground">{`净支出 ${formatCents(totals.expense - totals.refund)}`}</Text>
+                <Text class="text-xs text-muted-foreground">{`已跳过重复记录 ${totals.duplicate} 笔、金额缺失或无效 ${totals.unpriced} 笔`}</Text>
+              </View> : null}
               <View class="flex-row gap-2">
                 <SecondaryButton
                   testID="confirm-import"
                   label="确认导入"
                   disabled={!p.entries.length}
-                  onPress={() => {
-                    store.applyImport(p);
+                  onPress={() => run(async () => {
                     preview.set(null);
+                    await store.applyImport(p);
                     status.set(`已导入 ${p.entries.length} 笔`);
-                  }}
+                  })}
                 />
                 <SecondaryButton label="取消" onPress={() => preview.set(null)} />
               </View>

@@ -1,3 +1,5 @@
+import process from "process";
+import { Phone } from "./pages/Phone";
 import { type JSX, mount, Scroll, signal, Text, View } from "nsh";
 import { Button, createNavStack, NavPage, NavStack } from "nsh/base";
 import { type AppCtx, type Route, type Tab } from "./context";
@@ -20,7 +22,7 @@ const TABS: { value: Tab; label: string; icon: string }[] = [
 ];
 
 const TITLES: Record<Route["name"], string> = {
-  tabs: "记账本",
+  tabs: "记账本", details:"明细", wallet:"账户", reports:"统计", settings:"账本管理",
   edit: "记一笔",
   account: "账户",
   accountTx: "账户明细",
@@ -45,7 +47,7 @@ function SubPage(props: { app: AppCtx; route: Route; children?: JSX.Element }) {
   return (
     <NavPage title={title} header={<PageHeader title={title} onBack={() => props.app.nav.pop()} />}>
       <View class="flex-1 bg-background pb-[env(safe-area-inset-bottom)]">
-        <Scroll class="flex-1" contentClass="gap-4 p-4">
+        <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="gap-4 p-4">
           {props.children}
         </Scroll>
       </View>
@@ -58,7 +60,7 @@ function TabsPage(props: { app: AppCtx }) {
   return (
     <NavPage title="记账本" headerVisible={false}>
       <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-        <Scroll class="flex-1" contentClass="gap-4 p-4 pb-24">
+        <Scroll keyboardShouldPersistTaps="handled" class="flex-1" contentClass="gap-4 p-4 pb-24">
           {() => {
             switch (tab()) {
               case "home":
@@ -102,15 +104,25 @@ function TabsPage(props: { app: AppCtx }) {
 function App() {
   const store = createStore();
   const nav = createNavStack<Route>([{ name: "tabs" }]);
-  const mail = createMailController({ entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
+  const mail = createMailController({ ready: store.ready, categories: store.categories, entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
   const app: AppCtx = { store, nav, mail, tab: signal<Tab>("home"), month: signal(monthOf(todayString())), filter: signal(EMPTY_FILTER) };
 
   return (
-    <NavStack state={nav} class="flex-1 bg-background">
+    <View class="flex-1 bg-background">
+    {() => store.error() ? <Text class="text-destructive">{store.error()}</Text> : null}
+    {() => store.loaded() ? <NavStack state={nav} class="flex-1 bg-background">
       {(route) => {
         switch (route.name) {
           case "tabs":
-            return <TabsPage app={app} />;
+            return process.platform === "ios" ? <Phone app={app}/> : <TabsPage app={app} />;
+          case "details":
+            return <SubPage app={app} route={route}><HomePage app={app}/></SubPage>;
+          case "wallet":
+            return <SubPage app={app} route={route}><AccountsPage app={app}/></SubPage>;
+          case "reports":
+            return <SubPage app={app} route={route}><StatsPage app={app}/></SubPage>;
+          case "settings":
+            return <SubPage app={app} route={route}><MePage app={app}/></SubPage>;
           case "edit":
             return (
               <SubPage app={app} route={route}>
@@ -162,7 +174,7 @@ function App() {
                     nav.push({
                       name: "edit",
                       mailKey: c.key,
-                      draft: { kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
+                      draft: { source: c.key, kind: c.suggestedKind ?? c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
                     })
                   }
                 />
@@ -176,7 +188,8 @@ function App() {
             );
         }
       }}
-    </NavStack>
+    </NavStack> : <Text class="text-muted-foreground">正在打开账本…</Text>}
+    </View>
   );
 }
 

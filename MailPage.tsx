@@ -1,7 +1,9 @@
+import process from "process";
 import { type Accessor, computed, type JSX, signal, Storage, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import { Mail } from "mail-native";
-import { CATEGORIES, type Entry, formatCents, type Kind, newId, todayString } from "./ledger";
+import { CLIS, eligible, possibleDuplicate, review, ruleDraft, rulePrompt, transactionPrompt } from "./ai";
+import { type Category, type Entry, formatCents, newId, todayString } from "./ledger";
 import { type Account } from "./ledger";
 import {
   type Candidate,
@@ -15,7 +17,7 @@ import {
   type MailAccount,
   type MailRule,
   type MailSettings,
-  parseMail,
+  matchRule, mailKey,
   PROVIDERS,
   serverSenders,
   sinceDate,
@@ -23,7 +25,15 @@ import {
 } from "./mail";
 import { Card, Chip, inputClass, PrimaryButton, SecondaryButton } from "./ui";
 
+const mobile = process.platform === "ios" || process.platform === "android";
+
 export interface MailController {
+  canAccept: (c: Candidate) => boolean;
+  testCli: () => Promise<void>;
+  cliStatus: Accessor<string>;
+  generateRule: (description: string) => Promise<void>;
+  draft: Accessor<MailRule | undefined>;
+  applyDraft: () => void;
   settings: Accessor<MailSettings>;
   pending: Accessor<Candidate[]>;
   busy: Accessor<boolean>;
@@ -46,7 +56,7 @@ export interface MailController {
 }
 
 /** 邮件导入的状态与动作。放在 App 层，切换页面时自动拉取照常进行。 */
-export function createMailController(deps: { entries: Accessor<Entry[]>; accounts: Accessor<Account[]>; addEntries: (list: Entry[]) => void }): MailController {
+export function createMailController(deps: { ready: Promise<void>; categories: Accessor<Category[]>; entries: Accessor<Entry[]>; accounts: Accessor<Account[]>; addEntries: (list: Entry[]) => Promise<void> }): MailController {
   const settings = signal<MailSettings>(decodeSettings(null));
   const pending = signal<Candidate[]>([]);
   const busy = signal(false);
@@ -55,7 +65,8 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
   const ruleIds = signal<string[]>(settings().rules.map((r) => r.id));
 
   const saveSettings = () => {
-    Storage.setItem(MAIL_SETTINGS_KEY, JSON.stringify(settings())).catch(() => error.set("保存设置失败：存储空间不足"));
+    const s = settings();
+    Storage.setItem(MAIL_SETTINGS_KEY, JSON.stringify({ ...s, account: { ...s.account, password: "" } })).catch(() => error.set("保存设置失败：存储空间不足"));
   };
   const savePending = () => {
     Storage.setItem(MAIL_PENDING_KEY, JSON.stringify(pending())).catch(() => error.set("保存待确认账目失败"));
@@ -69,7 +80,10 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
     // 换了账号或文件夹，增量位置作废。
     updateSettings((s) => {
       const account = { ...s.account, ...patch };
-      const moved = account.user !== s.account.user || account.host !== s.account.host || account.mailbox !== s.account.mailbox;
+      const changed = account.user !== s.account.user || account.host !== s.account.host || account.port !== s.account.port;
+      if (changed) account.password = "";
+      if (changed || patch.password !== undefined) account.keychain = false;
+      const moved = changed || account.mailbox !== s.account.mailbox;
       return { ...s, account, ...(moved ? { lastUid: 0, uidValidity: 0 } : {}) };
     });
   const updateRule = (id: string, patch: Partial<MailRule>) =>
@@ -93,16 +107,18 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
     port: s.account.port,
     user: s.account.user.trim(),
     password: s.account.password,
+    keychain: !!s.account.keychain,
     mailbox: s.account.mailbox.trim() || "INBOX",
     since: sinceDate(s.days),
+    expectedValidity: s.uidValidity,
     afterUid: s.uidValidity && s.lastUid ? s.lastUid : 0,
-    limit: 200,
+    limit: 20,
     senders: serverSenders(s.rules),
   });
 
   const configured = () => {
     const a = settings().account;
-    return !!(a.host.trim() && a.user.trim() && a.password);
+    return !!(a.host.trim() && a.user.trim() && (a.password || a.keychain));
   };
 
   const testConnection = async () => {
@@ -111,8 +127,11 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
     error.set("");
     status.set("正在连接…");
     try {
-      await Mail.test(options(settings()));
-      status.set("连接成功");
+      const before = settings();
+      const saved = await Mail.test(options(before));
+      if (before !== settings()) { status.set("设置已更改，请重新测试"); return; }
+      if (saved) updateSettings(x => ({ ...x, account: { ...x.account, keychain: true, password: "" } }));
+      status.set(saved ? "连接成功，授权码已存入 Mac 钥匙串" : "连接成功");
     } catch (e) {
       status.set("");
       error.set(String((e as Error)?.message ?? e));
@@ -129,7 +148,65 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
   };
 
   const markHandled = (keys: string[]) =>
-    updateSettings((s) => ({ ...s, handled: [...s.handled, ...keys].slice(-2000) }));
+    updateSettings((s) => ({ ...s, handled: [...s.handled, ...keys] }));
+
+  const draft = signal<MailRule | undefined>(undefined);
+  const cliStatus = signal("");
+  const testCli = async () => {
+    if (busy()) return;
+    const cli = settings().cli;
+    if (!cli) { cliStatus.set("请先选择 CLI"); return; }
+    busy.set(true);
+    cliStatus.set(`正在测试 ${cli}…`);
+    try {
+      // A fresh id keeps a cached success from hiding a subsequent logout.
+      const raw = await Mail.analyze(cli, `测试编号 ${newId()}。只输出 JSON {"transactions":[{"cents":整数分}]}。虚构邮件：咖啡消费人民币18.90元，余额99元。只提取消费。`);
+      const rows = JSON.parse(raw)?.transactions;
+      if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.cents !== 1890)
+        throw Error("未正确提取测试金额");
+      cliStatus.set(`${cli} 测试通过，识别到消费 18.90 元`);
+    } catch (e) {
+      cliStatus.set(`${cli} 测试失败，${String(e)}`);
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  const generateRule = async (description: string) => {
+    const cli = settings().cli;
+    if (busy() || !cli || !description.trim()) return;
+    draft.set(undefined);
+    busy.set(true);
+    error.set("");
+    try {
+      draft.set(ruleDraft(await Mail.analyze(cli, rulePrompt(description)), newId()));
+    } catch (e) {
+      error.set(String(e));
+    } finally {
+      busy.set(false);
+    }
+  };
+  const applyDraft = () => {
+    const r = draft();
+    if (!r || busy()) return;
+    updateSettings(s => ({ ...s, rules: [r, ...s.rules], lastUid: 0 }));
+    ruleIds.set(settings().rules.map(x => x.id));
+    draft.set(undefined);
+  };
+
+  const canAccept = (c: Candidate) => eligible(c, deps.accounts(), deps.categories())
+    && !possibleDuplicate(c, pending().filter(other => other.key !== c.key))
+    && !possibleDuplicate(c, deps.entries());
+  const commit = async (list: Candidate[]) => {
+    const safe = list.filter(canAccept);
+    if (!safe.length) return;
+    const now = Date.now();
+    await deps.addEntries(safe.map(c => candidateToEntry(c, newId(), now)));
+    const keys = safe.map(c => c.key);
+    markHandled(keys);
+    pending.set(pending().filter(c => !keys.includes(c.key)));
+    await Storage.setItem(MAIL_PENDING_KEY, JSON.stringify(pending()));
+  };
 
   const fetchNow = async () => {
     if (busy()) return;
@@ -137,45 +214,52 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
       error.set("请先填写邮箱服务器、账号和授权码");
       return;
     }
+    const s = settings();
+    if (!s.cli) { error.set("请先选择本地 CLI 并确认邮件处理范围"); return; }
     busy.set(true);
     error.set("");
     status.set("正在拉取邮件…");
     try {
-      let s = settings();
-      let mails = await Mail.fetch(options(s));
-      // UIDVALIDITY 变了：UID 重新编号，按天数重新拉一次。
-      if (s.uidValidity && mails.length && mails[0].uidValidity !== s.uidValidity) {
-        updateSettings((x) => ({ ...x, lastUid: 0, uidValidity: 0 }));
-        s = settings();
-        mails = await Mail.fetch(options(s));
-      }
+      await deps.ready;
+      const mails = await Mail.fetch(options(s));
       const seen = known();
-      const today = todayString();
       const found: Candidate[] = [];
       for (const m of mails) {
-        const c = parseMail(m, s.rules, s.account, today);
-        if (c && !seen.has(c.key)) {
-          seen.add(c.key);
+        const rule = matchRule(m, s.rules);
+        if (!rule || seen.has(mailKey(s.account, m))) continue;
+        if (settings() !== s) throw Error("设置已更改，请重新拉取");
+        status.set(`正在解析 UID ${m.uid}`);
+        const prompt = transactionPrompt(m, deps.accounts(), deps.categories());
+        let raw: string;
+        try { raw = await Mail.analyze(s.cli, prompt); }
+        catch (e) {
+          if (!s.fallback || s.fallback === s.cli || settings() !== s) throw e;
+          raw = await Mail.analyze(s.fallback, prompt);
+        }
+        const rows = review(raw, m, s, rule, deps.accounts(), deps.categories(), todayString());
+        for (const c of rows) {
+          if (seen.has(c.key)) continue;
+          if (possibleDuplicate(c, [...deps.entries(), ...pending(), ...found])) {
+            c.issues!.push("疑似重复交易");
+            for (const other of found) if (possibleDuplicate(c, [other])) other.issues!.push("疑似重复交易");
+          }
           found.push(c);
+          seen.add(c.key);
         }
       }
-      const maxUid = mails.reduce((n, m) => Math.max(n, m.uid), s.lastUid);
-      updateSettings((x) => ({
-        ...x,
-        lastUid: maxUid,
-        uidValidity: mails[0]?.uidValidity ?? x.uidValidity,
-        lastFetchAt: Date.now(),
-      }));
-      if (s.autoConfirm && found.length) {
-        const now = Date.now();
-        deps.addEntries(found.map((c) => candidateToEntry(c, newId(), now, new Set(deps.accounts().map((a) => a.id)))));
-        markHandled(found.map((c) => c.key));
-        status.set(`新邮件 ${mails.length} 封，已自动入账 ${found.length} 笔`);
-      } else {
-        pending.set([...found, ...pending()]);
-        savePending();
-        status.set(`新邮件 ${mails.length} 封，识别出 ${found.length} 笔待确认`);
-      }
+      if (settings() !== s) throw Error("设置已更改，请重新拉取");
+      // Persist candidates before advancing the mailbox cursor, including automatic imports.
+      const next = [...found, ...pending()];
+      await Storage.setItem(MAIL_PENDING_KEY, JSON.stringify(next));
+      pending.set(next);
+      if (settings() !== s) throw Error("设置已更改，请重新拉取");
+      const validity = mails[0]?.uidValidity ?? s.uidValidity;
+      const lastUid = mails.reduce((n, m) => Math.max(n, m.uid), validity === s.uidValidity ? s.lastUid : 0);
+      updateSettings(x => ({ ...x, lastUid, uidValidity: validity, lastFetchAt: Date.now() }));
+      const auto = s.autoConfirm ? found.filter(canAccept) : [];
+      await commit(auto);
+      status.set(`新邮件 ${mails.length} 封，` + (auto.length ? `已自动入账 ${auto.length} 笔` : `识别出 ${found.length} 笔待确认`)
+        + (mails.length === 20 ? "，再次拉取可继续下一页" : ""));
     } catch (e) {
       status.set("");
       error.set(String((e as Error)?.message ?? e));
@@ -184,45 +268,43 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
     }
   };
 
-  const accept = (key: string) => {
-    const c = pending().find((x) => x.key === key);
-    if (!c) return;
-    deps.addEntries([candidateToEntry(c, newId(), Date.now(), new Set(deps.accounts().map((a) => a.id)))]);
-    markHandled([key]);
-    pending.set(pending().filter((x) => x.key !== key));
-    savePending();
+  const acceptList = async (list: Candidate[]) => {
+    if (busy()) return;
+    busy.set(true);
+    try { await commit(list); }
+    catch { error.set("入账未完成，请检查存储并核对明细"); }
+    finally { busy.set(false); }
   };
-  const acceptAll = () => {
-    const all = pending();
-    if (!all.length) return;
-    const now = Date.now();
-    deps.addEntries(all.map((c) => candidateToEntry(c, newId(), now, new Set(deps.accounts().map((a) => a.id)))));
-    markHandled(all.map((c) => c.key));
-    pending.set([]);
-    savePending();
-  };
+  const accept = (key: string) => void acceptList(pending().filter(c => c.key === key));
+  const acceptAll = () => void acceptList(pending());
   const resolve = (key: string) => {
     markHandled([key]);
     pending.set(pending().filter((x) => x.key !== key));
     savePending();
   };
   const dismiss = (key: string) => {
+    if (busy()) return;
     markHandled([key]);
     pending.set(pending().filter((x) => x.key !== key));
     savePending();
   };
 
-  Promise.all([Storage.getItem(MAIL_SETTINGS_KEY), Storage.getItem(MAIL_PENDING_KEY)]).then(([rawSettings, rawPending]) => {
+  Promise.all([Storage.getItem(MAIL_SETTINGS_KEY), Storage.getItem(MAIL_PENDING_KEY), deps.ready]).then(([rawSettings, rawPending]) => {
     settings.set(decodeSettings(rawSettings));
+    if (settings().account.password) {
+      // Reading the old settings must not erase the only copy before a login test.
+      status.set("请测试连接，将旧授权码保存到 Mac 钥匙串");
+    }
     ruleIds.set(settings().rules.map((r) => r.id));
-    pending.set(decodePending(rawPending));
-    if (settings().autoFetch && configured()) void fetchNow();
-  });
+    pending.set(decodePending(rawPending).filter(c => !known().has(c.key)));
+    if (!mobile && settings().cli && settings().autoFetch && configured()) void fetchNow();
+  }).catch(() => error.set("账本或邮件设置读取失败"));
   setInterval(() => {
-    if (settings().autoFetch && configured()) void fetchNow();
+    if (!mobile && settings().cli && settings().autoFetch && configured()) void fetchNow();
   }, FETCH_INTERVAL_MS);
 
   return {
+    canAccept, draft, generateRule, applyDraft, testCli, cliStatus,
     settings,
     pending,
     busy,
@@ -243,12 +325,6 @@ export function createMailController(deps: { entries: Accessor<Entry[]>; account
     resolve,
   };
 }
-
-const KIND_OPTIONS: { value: Kind | "auto"; label: string }[] = [
-  { value: "auto", label: "自动判断" },
-  { value: "expense", label: "支出" },
-  { value: "income", label: "收入" },
-];
 
 function Field(props: { label: string; children?: JSX.Element }) {
   return (
@@ -298,18 +374,6 @@ function RuleEditor(props: { id: string; mail: MailController }) {
           class={inputClass}
         />
       </Field>
-      <View class="flex-row flex-wrap items-center gap-2">
-        {KIND_OPTIONS.map((o) => (
-          <Chip label={o.label} selected={rule()?.kind === o.value} onPress={() => m.updateRule(props.id, { kind: o.value })} />
-        ))}
-      </View>
-      <Field label="默认分类（猜不出时使用）">
-        <View class="flex-row flex-wrap gap-2">
-          {[...new Set([...CATEGORIES.expense, ...CATEGORIES.income])].map((c) => (
-            <Chip label={c} selected={rule()?.category === c} onPress={() => m.updateRule(props.id, { category: c })} />
-          ))}
-        </View>
-      </Field>
       <SecondaryButton label="删除这条规则" danger onPress={() => m.removeRule(props.id)} />
     </View>
   );
@@ -318,15 +382,40 @@ function RuleEditor(props: { id: string; mail: MailController }) {
 export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) => void }) {
   const m = props.mail;
   const s = m.settings;
+  const description = signal("");
+  const expanded = signal("");
   return (
     <>
+      {mobile ? <Card title="邮件导入">
+        <Text class="text-sm text-foreground">请在 Mac 上配置邮件规则并运行 AI 解析。手机可在「我的」的导入页面选择旧版账本.json。</Text>
+      </Card> : <Card title="本地 AI · Mac">
+        <Text class="text-xs text-muted-foreground">选择 CLI 即允许它处理匹配邮件的标题、正文及账户名称，内容可能发送至该服务的云端。备用服务仅在调用失败时使用。</Text>
+        <View class="flex-row flex-wrap gap-2">
+          {CLIS.map(cli => <Chip label={cli} selected={s().cli === cli}
+            onPress={() => m.updateSettings(x => ({ ...x, cli: cli === x.cli ? undefined : cli, fallback: undefined }))} />)}
+        </View>
+        <Text class="text-xs text-muted-foreground">备用 CLI（可选，再点取消）</Text>
+        <View class="flex-row flex-wrap gap-2">
+          {CLIS.map(cli => <Chip label={cli} selected={s().fallback === cli}
+            onPress={() => m.updateSettings(x => ({ ...x, fallback: cli === x.cli || cli === x.fallback ? undefined : cli }))} />)}
+        </View>
+        <SecondaryButton testID="test-cli" label="用虚构交易测试主 CLI" disabled={m.busy()} onPress={() => void m.testCli()} />
+        {() => m.cliStatus() ? <Text class="text-sm text-foreground">{m.cliStatus()}</Text> : null}
+        <Input class={inputClass} placeholder="例如，只识别招行一卡通账户变动通知"
+          onChange={(e: { value: string }) => description.set(e.value)} />
+        <SecondaryButton label="生成过滤规则" onPress={() => void m.generateRule(description())} />
+        {() => m.draft() ? <View class="gap-2">
+          <Text class="text-sm text-foreground">{m.draft()!.name + " · " + m.draft()!.senders.join(", ") + " · " + m.draft()!.keywords.join(", ")}</Text>
+          <SecondaryButton label="确认添加并重新扫描" onPress={m.applyDraft} />
+        </View> : null}
+      </Card>}
       <Card title="待确认">
         {() =>
           m.pending().length === 0 ? (
             <Text class="text-sm text-muted-foreground">没有待确认的账目</Text>
           ) : (
             <>
-              <SecondaryButton testID="accept-all" label={`全部入账（${m.pending().length} 笔）`} onPress={m.acceptAll} />
+              <SecondaryButton testID="accept-all" label={`仅入账无歧义记录（${m.pending().filter(m.canAccept).length} 笔）`} onPress={m.acceptAll} />
               {m.pending().map((c) => (
                 <View class="gap-1 border-t border-border pt-3">
                   <View class="flex-row items-center gap-3">
@@ -339,9 +428,13 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
                     </Text>
                   </View>
                   <Text class="text-xs text-muted-foreground line-clamp-1">{`${c.from} — ${c.subject}`}</Text>
+                  {!m.canAccept(c) ? <Text class="text-sm text-destructive">{c.issues?.join(" · ") || "请核对账户、分类与重复记录"}</Text> : null}
+                  {c.evidence ? <Text class="text-xs text-muted-foreground">{c.evidence}</Text> : null}
+                  {c.original ? <SecondaryButton label="展开或收起原文" onPress={() => expanded.set(expanded() === c.key ? "" : c.key)} /> : null}
+                  {() => expanded() === c.key ? <Text class="text-sm text-foreground">{c.original}</Text> : null}
                   <View class="flex-row gap-2">
-                    <SecondaryButton label="入账" testID={`accept-${c.key}`} onPress={() => m.accept(c.key)} />
-                    {props.onEdit ? <SecondaryButton label="修改后入账" testID={`edit-${c.key}`} onPress={() => props.onEdit!(c)} /> : null}
+                    {m.canAccept(c) ? <SecondaryButton label="入账" testID={`accept-${c.key}`} onPress={() => m.accept(c.key)} /> : null}
+                    {props.onEdit ? <SecondaryButton label="修改后入账" testID={`edit-${c.key}`} onPress={() => !m.busy() && props.onEdit!(c)} /> : null}
                     <SecondaryButton label="忽略" testID={`dismiss-${c.key}`} onPress={() => m.dismiss(c.key)} />
                   </View>
                 </View>
@@ -351,6 +444,7 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
         }
       </Card>
 
+      {mobile ? null : <>
       <Card title="拉取">
         <View class="flex-row flex-wrap gap-2">
           <Chip
@@ -380,6 +474,7 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
           />
           <Text class="text-sm text-foreground">天的邮件</Text>
         </View>
+        <SecondaryButton label="重扫所选天数（保留去重记录）" disabled={m.busy()} onPress={() => m.updateSettings(x => ({...x, lastUid: 0}))} />
         <PrimaryButton testID="fetch" label={m.busy() ? "处理中…" : "立即拉取"} busy={m.busy()} disabled={m.busy()} onPress={() => void m.fetchNow()} />
         {() => (m.status() ? <Text testID="mail-status" class="text-sm text-muted-foreground">{m.status()}</Text> : null)}
         {() => (m.error() ? <Text testID="mail-error" class="text-sm text-destructive">{m.error()}</Text> : null)}
@@ -421,15 +516,15 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
           <Input testID="user" value={s().account.user} placeholder="you@qq.com" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" onChange={(e: { value: string }) => m.updateAccount({ user: e.value })} class={inputClass} />
         </Field>
         <Field label="授权码">
-          <Input testID="password" value={s().account.password} masked autoComplete="off" placeholder="不是登录密码" onChange={(e: { value: string }) => m.updateAccount({ password: e.value })} class={inputClass} />
+          <Input testID="password" value={s().account.password} masked autoComplete="off" placeholder={s().account.keychain ? "已存入钥匙串" : "不是登录密码"} onChange={(e: { value: string }) => m.updateAccount({ password: e.value })} class={inputClass} />
         </Field>
         <Field label="文件夹">
           <Input testID="mailbox" value={s().account.mailbox} autoCapitalize="none" onChange={(e: { value: string }) => m.updateAccount({ mailbox: e.value })} class={inputClass} />
         </Field>
         <Text class="text-xs text-muted-foreground">
-          QQ、163、126 邮箱要先在网页版「设置 → 账户」里开启 IMAP 服务并生成授权码，这里填授权码；Gmail 和 iCloud 填应用专用密码。授权码只保存在本机。拉取用只读方式，不会把邮件标成已读。
+          QQ、163、126 邮箱要先在网页版「设置 → 账户」里开启 IMAP 服务并生成授权码，这里填授权码；Gmail 和 iCloud 填应用专用密码。Mac 测试连接成功后保存到钥匙串，未保存时只在本次运行有效。拉取用只读方式，不会把邮件标成已读。
         </Text>
-        <SecondaryButton testID="test-connection" label="测试连接" disabled={m.busy()} onPress={() => void m.testConnection()} />
+        <SecondaryButton testID="test-connection" label="测试连接并在 Mac 存入钥匙串" disabled={m.busy()} onPress={() => void m.testConnection()} />
       </Card>
 
       <Card title="过滤规则">
@@ -442,6 +537,7 @@ export function MailPage(props: { mail: MailController; onEdit?: (c: Candidate) 
           <SecondaryButton testID="reset-rules" label="恢复默认规则" onPress={m.resetRules} />
         </View>
       </Card>
+      </>}
     </>
   );
 }
