@@ -90,7 +90,7 @@ function DrivePage(props:{app:AppCtx}) {
       <Text class="text-muted-foreground">{d.notice()}</Text>
     </Card>:<Card title="分类冲突">
       {()=>!d.conflicts().length?<Text class="text-muted-foreground">没有待处理的冲突</Text>:d.conflicts().map(p=>{
-        const e=props.app.store.entries().find(e=>e.id===p.entryId);
+        const e=props.app.store.realEntries().find(e=>e.id===p.entryId);
         return <View class="gap-2 py-2">
           <Text class="text-foreground">{e?`${e.date} · ${e.note} · ¥${(e.cents/100).toFixed(2)}`:"订单已删除"}</Text>
           <Text class="text-muted-foreground">{e?["Mac",e.category,...e.tags].join(" · "):""}</Text>

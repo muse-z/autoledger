@@ -1,5 +1,5 @@
-import { type JSX, Text, View } from "nsh";
-import { Button as BaseButton, Input, type InputProps, Toggle, ToggleGroup } from "nsh/base";
+import { type JSX, platform, Text, View } from "nsh";
+import { Button as BaseButton, Input, type InputProps, Switch as BaseSwitch, Toggle, ToggleGroup } from "nsh/base";
 import { Icon, type IconName, type IconTone } from "./Icon";
 import { PRESS, PRESS_ICON, SELECT } from "./motion";
 
@@ -120,6 +120,35 @@ export function Pressable(props: {
     >
       {props.children}
     </BaseButton>
+  );
+}
+
+// ---------- Switch ----------
+
+/** 开关：手机上加大触控区域，两端共用橙色轨道和白色滑块。立即生效的设置用它。 */
+export function Switch(props: { checked: boolean; onChange: (checked: boolean) => void; accessibilityLabel: string; testID?: string; disabled?: boolean }) {
+  return platform.desktop ? (
+    <BaseSwitch
+      testID={props.testID}
+      checked={props.checked}
+      disabled={props.disabled}
+      accessibilityLabel={props.accessibilityLabel}
+      onChange={(e) => props.onChange(e.checked)}
+      class="rounded-full focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+      trackClass="h-5 w-9 flex-row items-center rounded-full bg-input px-0.5 transition-colors duration-200 ease-in-out checked:bg-primary"
+      thumbClass="size-4 rounded-full bg-card shadow-sm transition-transform duration-200 ease-out checked:translate-x-4 active:scale-95"
+    />
+  ) : (
+    <BaseSwitch
+      class="rounded-full py-2 disabled:opacity-50"
+      trackClass="h-7 w-12 flex-row items-center rounded-full bg-input px-0.5 transition-colors duration-200 checked:bg-primary"
+      thumbClass="size-6 rounded-full bg-card shadow-sm transition-transform duration-200 checked:translate-x-5"
+      testID={props.testID}
+      checked={props.checked}
+      disabled={props.disabled}
+      accessibilityLabel={props.accessibilityLabel}
+      onChange={(e) => props.onChange(e.checked)}
+    />
   );
 }
 

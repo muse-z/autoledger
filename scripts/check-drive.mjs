@@ -28,8 +28,8 @@ async function client(os,entries){
     book=next;
   };
   const drive=createDrive({
-    book:()=>book,entries:()=>book.entries,meta:()=>meta,flush(){},
-    upsertEntry:e=>change(book.entries.map(x=>x.id===e.id?e:x)),
+    book:()=>emptyBook(),entries:()=>[],realBook:()=>book,realEntries:()=>book.entries,meta:()=>meta,flush(){},
+    replaceRealEntry:e=>change(book.entries.map(x=>x.id===e.id?e:x)),
     applySynced(b,m){book=b;meta=m}
   });
   await drive.init();

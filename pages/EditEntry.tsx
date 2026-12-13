@@ -9,7 +9,8 @@ import { EntryForm, type FormValues } from "./EntryForm";
 export function EditEntryPage(props: { app: AppCtx; id?: string; kind?: TxKind; accountId?: string; draft?: Partial<Entry>; mailKey?: string }) {
   const { store, nav, month, mail } = props.app;
   const existing = props.id ? store.entries().find((e) => e.id === props.id) : undefined;
-  if(props.app.cloud.drive.phone) return <LabelOrder app={props.app} entry={existing}/>;
+  const demo = store.demo();
+  if(!demo && props.app.cloud.drive.phone) return <LabelOrder app={props.app} entry={existing}/>;
   const confirming = signal(false);
   const initial: Partial<Entry> = existing ?? { ...props.draft, kind: props.draft?.kind ?? props.kind, accountId: props.draft?.accountId ?? props.accountId };
 
@@ -22,6 +23,7 @@ export function EditEntryPage(props: { app: AppCtx; id?: string; kind?: TxKind; 
     ...v,
   });
   const save = (v: FormValues, close: boolean) => {
+    if (store.demo() !== demo || (props.mailKey && demo)) return "账本已切换，请返回重试";
     const e = toEntry(v);
     const key = props.mailKey;
     if (key && (mail.busy() || store.entries().some(x => x.source === key))) return "正在处理或已入账，请返回明细核对";

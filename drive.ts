@@ -35,9 +35,9 @@ export function createDrive(store:Store) {
   const choose=async()=>{linked.set(!!await file("choose"))};
   const submit=async(e:Entry,category:string,tags:string[])=>{
     if(!phone || !state.ledger) throw Error("请先在「我的」同步 Mac 账本");
-    if(store.entries().find(x=>x.id===e.id)!==e) throw Error("账目已更新，请重新打开");
+    if(store.realEntries().find(x=>x.id===e.id)!==e) throw Error("账目已更新，请重新打开");
     const p={id:newId(),entryId:e.id,category,tags,base:store.meta().stamps["e:"+e.id]??0};
-    if(decide(store.book(),store.meta(),p)==="conflict") throw Error("仅可修改其他分类，标签不超过 10 个，不能使用系统标签");
+    if(decide(store.realBook(),store.meta(),p)==="conflict") throw Error("仅可修改其他分类，标签不超过 10 个，不能使用系统标签");
     if(state.queue.some(x=>x.entryId===e.id))throw Error("这笔修改正在等待 Mac 处理");
     await save({...state,queue:[...state.queue,p]});
   };
@@ -52,9 +52,9 @@ export function createDrive(store:Store) {
     if(x.revision>state.revision){
       const book=decodeBook(JSON.stringify(x.book),null);
       if(book.entries.length!==x.book.entries.length)throw Error("账本校验失败");
-      if(!state.ledger && store.entries().length){
+      if(!state.ledger && store.realEntries().length){
         const ids=new Set(book.entries.map(e=>e.id));
-        if(store.entries().some(e=>!ids.has(e.id) && !x.meta.tombstones["e:"+e.id]))
+        if(store.realEntries().some(e=>!ids.has(e.id) && !x.meta.tombstones["e:"+e.id]))
           throw Error("手机有 Mac 未收录的账目，已保留本机账本");
       }
       await store.applySynced(book,x.meta);
@@ -68,9 +68,9 @@ export function createDrive(store:Store) {
   const merge=async(p:Proposal,action:"auto"|"apply"|"keep")=>{
     if(state.replies[p.id])return true;
     if(action!=="keep"){
-      const result=decide(store.book(),store.meta(),p,action==="apply");
+      const result=decide(store.realBook(),store.meta(),p,action==="apply");
       if(result==="conflict")return false;
-      if(result!=="accepted")await store.upsertEntry(result);
+      if(result!=="accepted")await store.replaceRealEntry(result);
     }
     await save({...state,replies:{...state.replies,[p.id]:action==="keep"?"kept":"accepted"}});
     return true;
@@ -104,9 +104,9 @@ export function createDrive(store:Store) {
     if(!state.ledger)await save({...state,ledger:newId()});
     const legacy=await file("legacy");
     if(legacy){
-      const batch=legacyPreview(legacy,store.book());
+      const batch=legacyPreview(legacy,store.realBook());
       batch.entries=batch.entries.filter(e=>store.meta().tombstones["e:"+e.id]===undefined);
-      if(batch.entries.length)await store.applyImport(batch);
+      if(batch.entries.length)await store.importReal(batch);
     }
     const raw=await file("read");
     if(raw){
@@ -118,7 +118,7 @@ export function createDrive(store:Store) {
       conflicts.set(held);
     }
     await store.flush();
-    const payload={format:"ledger-master-v1",ledger:state.ledger,book:store.book(),meta:store.meta(),replies:state.replies};
+    const payload={format:"ledger-master-v1",ledger:state.ledger,book:store.realBook(),meta:store.meta(),replies:state.replies};
     const data=JSON.stringify(payload);
     if(published===data)return;
     await save({...state,revision:Math.max(Date.now(),state.revision+1)});

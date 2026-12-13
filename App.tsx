@@ -15,7 +15,7 @@ import { BudgetPage, CategoriesPage, MePage, RecurringEditPage, RecurringPage } 
 import { StatsPage } from "./pages/Stats";
 import { CloudStatusLine, SyncPage } from "./pages/Sync";
 import { createStore } from "./store";
-import { Badge, Button, Icon, IconButton, type IconName, PageHeader, Pressable, SELECT, enterFade } from "./ui";
+import { Badge, Button, Icon, IconButton, type IconName, PageHeader, Pressable, SELECT, Switch, enterFade, enterUp } from "./ui";
 
 // ---------- 标题 ----------
 
@@ -55,7 +55,7 @@ const SUB_TITLES: Partial<Record<Route["name"], string>> = {
 };
 
 function routeTitle(app: AppCtx, r: Route): string {
-  if (r.name === "edit" && app.cloud.drive.phone) return "订单详情";
+  if (r.name === "edit" && app.cloud.drive.phone && !app.store.demo()) return "订单详情";
   if (r.name === "edit") return r.id ? "编辑记录" : r.kind === "transfer" ? "转账" : "记一笔";
   if (r.name === "account") return r.id ? "编辑账户" : "添加账户";
   if (r.name === "accountTx") return app.store.accountName(r.id);
@@ -85,10 +85,12 @@ function tabContent(app: AppCtx, tab: Tab): JSX.Element {
     case "rules":
     case "review":
     case "mail":
+      if (app.store.demo()) return <Text class="text-muted-foreground">退出演示后可管理真实邮件。</Text>;
       return <MailPage section={app.desktop ? tab : undefined} mail={app.mail} onEdit={(c) => app.nav.push(mailDraftRoute(c))} />;
     case "data":
       return <DataPage app={app} />;
     case "sync":
+      if (app.store.demo()) return <Text class="text-muted-foreground">退出演示后可管理真实账本同步。</Text>;
       return <SyncPage app={app} />;
     default:
       return <MePage app={app} />;
@@ -118,6 +120,27 @@ function routeContent(app: AppCtx, route: Route): JSX.Element {
     default:
       return tabContent(app, route.name);
   }
+}
+
+// ---------- 演示数据 ----------
+
+/** 演示模式下页面顶部的提示条，提醒看到的不是真实账本，并能一键关掉。 */
+function DemoBanner(props: { app: AppCtx }) {
+  const { store } = props.app;
+  return () => {
+    if (!store.demo()) return null;
+    const motion = enterUp();
+    return (
+      <View testID="demo-banner" style={motion.style} class="flex-row items-center gap-3 rounded-(--radius) border border-primary/30 bg-primary-soft px-4 py-2.5">
+        <Icon name="sparkles" size="sm" tone="primary" />
+        <View class="flex-1 gap-0.5">
+          <Text class="text-sm font-medium text-primary-soft-foreground">正在显示演示数据</Text>
+          <Text class="text-xs text-muted-foreground">这是一本虚构的账本，在这里的改动不会保存；真实账本和同步不受影响。</Text>
+        </View>
+        <Button variant="outline" size="sm" testID="demo-off" label="退出演示" onPress={() => store.setDemo(false)} />
+      </View>
+    );
+  };
 }
 
 // ---------- 电脑端 ----------
@@ -167,6 +190,11 @@ function Sidebar(props: { app: AppCtx }) {
         ))}
       </Scroll>
       <View class="gap-1 px-1.5">
+        <View class="h-9 flex-row items-center gap-2.5">
+          <Icon name="sparkles" size="sm" tone={app.store.demo() ? "primary" : "sidebar-foreground"} />
+          <Text class="flex-1 text-sm text-sidebar-foreground">演示数据</Text>
+          <Switch testID="demo-switch" accessibilityLabel="演示数据" checked={app.store.demo()} onChange={(on) => app.store.setDemo(on)} />
+        </View>
         {() => (app.cloud.enabled() ? <CloudStatusLine app={app} size="sm" /> : null)}
         <Text class="text-xs text-muted-foreground">{`${app.store.entries().length} 笔记录 · ${app.store.accounts().length} 个账户`}</Text>
       </View>
@@ -190,6 +218,7 @@ function DesktopSection(props: { app: AppCtx }) {
                 {info.hint ? <Text class="text-sm text-muted-foreground">{info.hint}</Text> : null}
               </View>
               <Scroll class="flex-1" contentClass="gap-5 p-6">
+                <DemoBanner app={props.app} />
                 {() => props.app.store.error() ? <Text class="text-destructive">{props.app.store.error()}</Text> : null}
                 {tabContent(props.app, tab)}
               </Scroll>
@@ -271,6 +300,7 @@ function MobileTabs(props: { app: AppCtx }) {
             const fade = enterFade();
             return (
               <View class="gap-4" style={fade.style}>
+                <DemoBanner app={app} />
                 {() => app.store.error() ? <Text class="text-destructive">{app.store.error()}</Text> : null}
                 {tab !== "home" ? <Text role="header" class="px-1 pt-1 text-2xl font-bold text-foreground">{TAB_INFO[tab].label}</Text> : null}
                 {tabContent(app, tab)}
@@ -279,7 +309,7 @@ function MobileTabs(props: { app: AppCtx }) {
           }}
         </Scroll>
         {() =>
-          !app.cloud.drive.phone && (app.tab() === "home" || app.tab() === "overview") ? (
+          (!app.cloud.drive.phone || app.store.demo()) && (app.tab() === "home" || app.tab() === "overview") ? (
             <View class="absolute bottom-24 right-5 rounded-full shadow-lg">
               <IconButton testID="fab-add" icon="plus" variant="primary" size="xl" round accessibilityLabel="记一笔" onPress={() => app.nav.push({ name: "edit" })} />
             </View>
@@ -320,7 +350,12 @@ function App() {
   const cloud = createCloudSync(store);
   void cloud.start().then(() => { if (!cloud.drive.phone) store.catchUpRecurring(); }).catch(() => store.error.set("初始化失败，请检查本机存储"));
   const nav = createNavStack<Route>([{ name: "tabs" }]);
-  const mail = createMailController({ tombstones: () => store.meta().tombstones, ready: store.ready, categories: store.categories, entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
+  // 后台邮件和删除记录始终取自真实账本。
+  const mail = createMailController({
+    ready: store.ready, tombstones: () => store.meta().tombstones,
+    categories: store.realCategories, entries: store.realEntries,
+    accounts: store.realAccounts, addEntries: store.addRealEntries,
+  });
   const desktop = platform.desktop;
   const tab = signal<Tab>(process.platform === "ios" ? "overview" : "home");
   const app: AppCtx = {

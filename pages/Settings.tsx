@@ -17,12 +17,24 @@ import {
   type Recurring,
   todayString,
 } from "../ledger";
-import { amountClass, Badge, Button, Card, CATEGORY_ICON_CHOICES, Chip, Empty, Field, IconBadge, IconButton, ListRow, Pressable, ProgressBar, resolveIcon, Segmented, signedAmount, TextInput } from "../ui";
+import { amountClass, Badge, Button, Card, CATEGORY_ICON_CHOICES, Chip, Empty, Field, IconBadge, IconButton, ListRow, Pressable, ProgressBar, resolveIcon, Segmented, signedAmount, SwitchRow, TextInput } from "../ui";
 import { EntryForm } from "./EntryForm";
 
 export function MePage(props: { app: AppCtx }) {
   const { store, mail } = props.app;
   const b = store.book;
+  const demoSwitch = (
+      <Card flush class="overflow-hidden">
+        <SwitchRow
+          testID="demo-switch"
+          icon="sparkles"
+          title="演示数据"
+          subtitle="用一本虚构的账本展示，改动不会保存"
+          checked={store.demo()}
+          onChange={(on) => store.setDemo(on)}
+        />
+      </Card>
+  );
   if (props.app.cloud.drive.phone) {
     const app = props.app;
     return <View class="gap-4">
@@ -33,6 +45,7 @@ export function MePage(props: { app: AppCtx }) {
         <ListRow testID="go-other" icon="tag" title="待分类订单" subtitle="只显示分类为「其他」的收支"
           onPress={() => { app.filter.set({...EMPTY_FILTER,category:"其他"});app.open("home"); }} />
       </Card>
+      {demoSwitch}
       <Text class="text-sm text-muted-foreground">{`共 ${store.entries().length} 笔 · ${app.cloud.drive.pending().length} 笔等待 Mac 确认`}</Text>
     </View>;
   }
@@ -71,6 +84,7 @@ export function MePage(props: { app: AppCtx }) {
           onPress={() => props.app.open("mail")}
         />
       </Card>
+      {demoSwitch}
       <Text class="text-center text-xs text-muted-foreground">{`autoledger · 共 ${store.entries().length} 笔记录 · ${store.accounts().length} 个账户`}</Text>
     </View>
   );
