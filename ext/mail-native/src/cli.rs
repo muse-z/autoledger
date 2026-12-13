@@ -58,7 +58,7 @@ fn command(provider: &str) -> Result<Command, String> {
     Ok(cmd)
 }
 
-fn execute(mut cmd: Command, input: &str, limit: u64) -> Result<String, String> {
+pub fn execute(mut cmd: Command, input: &str, limit: u64) -> Result<String, String> {
     let dir = tempfile::tempdir().map_err(|_| "无法创建临时目录")?;
     let mut child = cmd
         .current_dir(dir.path())
@@ -103,7 +103,7 @@ fn execute(mut cmd: Command, input: &str, limit: u64) -> Result<String, String> 
 }
 
 // Only an opaque digest and the validated JSON response enter the retry cache.
-fn database(schema: &str, sql: &str) -> Result<String, String> {
+pub fn database(schema: &str, sql: &str) -> Result<String, String> {
     use std::os::unix::fs::DirBuilderExt;
     #[cfg(test)]
     let dir = TEST_DB.with(|tmp| tmp.path().to_owned());

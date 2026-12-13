@@ -5,6 +5,7 @@
 // 时机：启动时、本机改动后 2 秒（只上传）、每 60 秒、回到前台、手动「立即同步」。
 
 import { effect, lifecycle, signal, Storage, untracked } from "nsh";
+import { createDrive } from "./drive";
 import process from "process";
 import { CloudKit, type CloudEvent } from "cloudkit-native";
 import { type Store } from "./store";
@@ -34,6 +35,7 @@ export interface CloudSettings {
 export type CloudSync = ReturnType<typeof createCloudSync>;
 
 export function createCloudSync(store: Store) {
+  const drive = createDrive(store);
   const enabled = signal(false);
   const state = signal<CloudState>("off");
   const message = signal("");
@@ -136,6 +138,15 @@ export function createCloudSync(store: Store) {
 
   const once = async (fetch: boolean) => {
     if (!enabled()) return;
+    if (drive.active()) {
+      if (!drive.linked()) return set("unavailable", "请选择 iCloud Drive 中的「我的账本」文件夹");
+      set("syncing");
+      await drive.sync();
+      if (!enabled()) return;
+      lastSyncAt.set(Date.now());
+      saveSettings();
+      return set("synced");
+    }
     if (!started) {
       set("checking");
       const r = await CloudKit.start(CLOUD_CONTAINER, process.dataDir ?? "");
@@ -194,7 +205,7 @@ export function createCloudSync(store: Store) {
       void syncNow();
     } else {
       clearTimeout(debounce);
-      CloudKit.stop(false);
+      if (started) CloudKit.stop(false);
       started = false;
       set("off");
     }
@@ -202,6 +213,7 @@ export function createCloudSync(store: Store) {
 
   /** 读设置；开着同步就先同步一次。返回后再补记周期账单。 */
   const start = async () => {
+    await drive.init();
     const [raw, rawSynced] = await Promise.all([Storage.getItem(CLOUD_SETTINGS_KEY), Storage.getItem(CLOUD_SYNCED_KEY)]);
     try {
       const s = raw ? (JSON.parse(raw) as Partial<CloudSettings>) : {};
@@ -231,7 +243,7 @@ export function createCloudSync(store: Store) {
     if (enabled() && lifecycle() === "active") void syncNow();
   }, INTERVAL_MS);
 
-  return { enabled, state, message, lastSyncAt, setEnabled, syncNow, start };
+  return { drive, enabled, state, message, lastSyncAt, setEnabled, syncNow, start };
 }
 
 /** 给界面用的状态文字。 */

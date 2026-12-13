@@ -22,13 +22,8 @@
   - 本地固定规则按发件人及关键词筛选。可用自然语言生成候选规则，确认后才启用。域名匹配检查实际地址，不能替代邮件身份验证。
   - Mac 上选择 Codex、Claude Code 或 Pi 处理交易。应用只启动本地命令行程序，不需要填写模型 API Key。备用 CLI 默认关闭。
   - 金额、商户、账户、日期和分类由模型提取。金额原文依据不足、退款、转账、多笔交易或疑似重复均需人工核对。自动、批量入账共用校验。
-  - 每页按 UID 升序读取最多 20 封，结果先进入本地待确认列表再更新进度。自动拉取依赖应用运行，启动及每 30 分钟处理一页。
-- **iCloud 同步（CloudKit）**：在登录同一 Apple ID 的 iPhone、iPad、Mac 之间同步账本（设置 → iCloud 同步）
-  - 用 CKSyncEngine 同步到用户自己的 iCloud 私有数据库，每一笔记录是一条 CKRecord，只传变化的记录
-  - 同一笔两边都改了以最后修改的为准；删除会同步（软删除，离线设备晚些上线也不会把删掉的记录带回来）
-  - 冲突（服务器上的版本更新）自动合并：本机更新就重传，服务器更新就采用
-  - 被另一台设备删掉但仍在使用的账户 / 分类会自动恢复；同一封邮件在两台设备上各导入一次只保留一笔；周期账单不会重复补记
-  - 退出或切换 iCloud 账号、在系统设置里删除了 iCloud 中的数据时，同步自动关闭，本机数据保留
+  - 每页按 UID 升序读取最多 20 封，结果先进入本地待确认列表再更新进度。客户端内置拉取在启动及运行期间每 30 分钟处理一页。使用独立后台服务时，请关闭同一邮箱的内置拉取。
+- **iCloud Drive 文件同步**。Mac 管理主账本和冲突，iPhone 只能为「其他」分类的订单提交分类和标签。其他流水只读。
 - **概览**按本月、今年或累计展示结余、趋势和月度热力图。点击分类或月份可筛选流水。支出按消费原额展示，净支出扣除退款，结余为收入减净支出。转账不计入收支。
 
 ## 使用与数据边界
@@ -40,7 +35,9 @@
 
 Mac 原生环境（macos 且有 dataDir）通过 Rust 调用系统 sqlite3，存储在 ~/Library/Application Support/com.muse-z.autoledger/ledger.sqlite3。保留最近三版账本 JSON 和七天 AI 解析缓存。没有快照时从原 Storage 读取。其他平台使用 nsh Storage。待确认邮件原文在本机 Storage 中。请定期导出备份，快照与缓存均未加密。
 
-SQLite 快照包含同步时间戳和删除标记。iPhone 使用本机 Storage。「我的」提供账户、旧账导入和同步入口。邮件原文、授权码、待确认队列和 CLI 设置只保留在本机。请在 Mac 复核后同步已入账的流水。自动拉取只在 Mac 客户端运行时生效。
+SQLite 快照包含同步时间戳和删除标记。iPhone 使用本机 Storage。「我的」提供待分类订单和文件同步入口。邮件原文、授权码、待确认队列和 CLI 设置只保留在本机。有歧义的流水请在 Mac 复核。
+
+安装[独立 Rust 后台服务](service/README.md)后，即使退出 Mac 客户端，登录且唤醒的 Mac 也会每 30 分钟收信并合并符合条件的流水，每 5 分钟处理手机打标和重试发布。后台通过本地编译的合并程序复用客户端规则。
 
 用 `nsh test .` 检查合并、邮件和界面，使用 `nsh test phone.test.tsx --target ios` 检查模拟器。独立核对可运行 `bun scripts/check-ai.mjs`、`bun scripts/check-store.mjs`、`bun scripts/check-sqlite.mjs` 和 `bun scripts/check-legacy.mjs /path/to/ledger.sqlite3 /path/to/账本.json`。
 
@@ -54,7 +51,26 @@ brew install rustup && rustup default stable
 
 QQ、163、126 邮箱需先在网页版设置中开启 IMAP 并生成**授权码**，应用里填授权码而不是登录密码。
 
-## iCloud 同步（CloudKit）的配置
+## Mac 与一台 iPhone 通过 iCloud Drive 同步
+
+1. 在 Mac 上创建或沿用 iCloud Drive 的「我的账本」文件夹。在 `~/Library/Application Support/com.muse-z.autoledger/drive-folder` 这个本地文本文件中填写该文件夹的绝对路径。重启 Mac 客户端，在「设备同步」开启文件同步。
+2. 在 iPhone 上进入「我的 → iCloud Drive 同步 → 选择账本文件夹」，选择同一个文件夹。系统授权仅限当前 App。使用个人团队签名时移除打包配置里的 iOS CloudKit 权限。
+3. 手机在「我的 → 待分类订单」选择一笔「其他」收支，修改分类或标签，提交给 Mac。退款、转账和其他分类只读。系统标签保留。每笔订单同时只允许一项待处理修改。
+4. 两端在启动、回到前台及前台每分钟同步，也可手动同步。Mac 客户端退出后，已部署的后台服务可接手同步。手机保留请求直到收到处理回执。文件上传、下载由 iCloud Drive 安排。请勿共享此文件夹，快照为明文 JSON。
+
+| 文件 | 写入方 | 读取方与处理 |
+| --- | --- | --- |
+| 账本.json（可选） | 外部旧服务 | Mac 仅追加新增的有金额记录，跳过已导入及已删除的记录 |
+| AutoLedger-Mac.json | Mac | 手机按账本 ID 和递增版本读取完整快照和处理回执 |
+| AutoLedger-iPhone.json | iPhone | Mac 按请求 ID 去重，根据原订单版本校验分类与标签 |
+
+Mac 上同一笔订单已修改时，在「设备同步 → 分类冲突」决定保留 Mac 或采用手机打标。已删除或不再属于「其他」的订单只能保留 Mac 结果。手机读到回执后清除对应请求。请勿用多台手机同时写入同一目录。
+
+运行 `bun scripts/check-drive.mjs` 可用内存文件测试两端合并和冲突处理。
+
+## 旧版 CloudKit 配置（仅未配置文件同步的 Mac）
+
+iPhone 使用上面的文件同步流程，不调用 CloudKit。
 
 CloudKit 只在**签名的正式包**里可用。`nsh run` 的开发宿主和未签名的包没有 CloudKit 权限，同步页会显示「这个版本没有 iCloud 权限」，应用其他功能照常使用。需要 macOS 14 / iOS 17 及以上（更早的系统上同步页提示不可用，记账不受影响）。
 

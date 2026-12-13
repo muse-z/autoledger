@@ -32,7 +32,7 @@ const TAB_INFO: Record<Tab, { label: string; icon: IconName; hint?: string }> = 
   budget: { label: "预算", icon: "target", hint: "每月总预算与分类预算" },
   recurring: { label: "周期账单", icon: "repeat", hint: "房租、订阅、工资等自动记账" },
   mail: { label: "邮箱管理", icon: "mail", hint: "从邮箱自动识别账单" },
-  sync: { label: "iCloud 同步", icon: "cloud", hint: "在你的设备之间同步账本" },
+  sync: { label: "设备同步", icon: "cloud", hint: "在你的设备之间同步账本" },
   data: { label: "导入导出", icon: "hard-drive-download", hint: "CSV、备份与恢复" },
 };
 
@@ -50,11 +50,12 @@ const SUB_TITLES: Partial<Record<Route["name"], string>> = {
   budget: "预算",
   recurring: "周期账单",
   mail: "邮件导入",
-  sync: "iCloud 同步",
+  sync: "设备同步",
   data: "导入 / 导出",
 };
 
 function routeTitle(app: AppCtx, r: Route): string {
+  if (r.name === "edit" && app.cloud.drive.phone) return "订单详情";
   if (r.name === "edit") return r.id ? "编辑记录" : r.kind === "transfer" ? "转账" : "记一笔";
   if (r.name === "account") return r.id ? "编辑账户" : "添加账户";
   if (r.name === "accountTx") return app.store.accountName(r.id);
@@ -264,7 +265,7 @@ function MobileTabs(props: { app: AppCtx }) {
   return (
     <NavPage title="记账本" headerVisible={false}>
       <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-        <Scroll testID="phone-scroll" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" class="flex-1" contentClass="gap-4 px-4 pt-3 pb-28">
+        <Scroll testID="phone-scroll" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" class="flex-1" contentClass={app.tab()==="stats" ? "gap-4 px-4 pt-3 pb-5" : "gap-4 px-4 pt-3 pb-28"}>
           {() => {
             const tab = app.tab();
             const fade = enterFade();
@@ -278,7 +279,7 @@ function MobileTabs(props: { app: AppCtx }) {
           }}
         </Scroll>
         {() =>
-          (app.tab() === "home" || app.tab() === "overview") ? (
+          !app.cloud.drive.phone && (app.tab() === "home" || app.tab() === "overview") ? (
             <View class="absolute bottom-24 right-5 rounded-full shadow-lg">
               <IconButton testID="fab-add" icon="plus" variant="primary" size="xl" round accessibilityLabel="记一笔" onPress={() => app.nav.push({ name: "edit" })} />
             </View>
@@ -317,9 +318,9 @@ function App() {
   // 周期账单的补记等 iCloud 先同步一次再做（见 cloud.start）。
   const store = createStore({ manualCatchUp: true });
   const cloud = createCloudSync(store);
-  void cloud.start().then(() => store.catchUpRecurring()).catch(() => store.error.set("初始化失败，请检查本机存储"));
+  void cloud.start().then(() => { if (!cloud.drive.phone) store.catchUpRecurring(); }).catch(() => store.error.set("初始化失败，请检查本机存储"));
   const nav = createNavStack<Route>([{ name: "tabs" }]);
-  const mail = createMailController({ ready: store.ready, categories: store.categories, entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
+  const mail = createMailController({ tombstones: () => store.meta().tombstones, ready: store.ready, categories: store.categories, entries: store.entries, accounts: store.accounts, addEntries: store.addEntries });
   const desktop = platform.desktop;
   const tab = signal<Tab>(process.platform === "ios" ? "overview" : "home");
   const app: AppCtx = {

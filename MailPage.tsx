@@ -1,3 +1,4 @@
+import { collectInbox } from "./inbox";
 import process from "process";
 import { type Accessor, computed, type JSX, signal, Storage, Text, View } from "nsh";
 
@@ -56,7 +57,7 @@ export interface MailController {
 }
 
 /** 邮件导入的状态与动作。放在 App 层，切换页面时自动拉取照常进行。 */
-export function createMailController(deps: { ready: Promise<void>; categories: Accessor<Category[]>; entries: Accessor<Entry[]>; accounts: Accessor<Account[]>; addEntries: (list: Entry[]) => Promise<void> }): MailController {
+export function createMailController(deps: { tombstones?: () => Record<string,number>; ready: Promise<void>; categories: Accessor<Category[]>; entries: Accessor<Entry[]>; accounts: Accessor<Account[]>; addEntries: (list: Entry[]) => Promise<void> }): MailController {
   const settings = signal<MailSettings>(decodeSettings(null));
   const pending = signal<Candidate[]>([]);
   const busy = signal(false);
@@ -226,7 +227,7 @@ export function createMailController(deps: { ready: Promise<void>; categories: A
       const found: Candidate[] = [];
       for (const m of mails) {
         const rule = matchRule(m, s.rules);
-        if (!rule || seen.has(mailKey(s.account, m))) continue;
+        if (!rule || (m.legacyId && seen.has(m.legacyId)) || seen.has(mailKey(s.account, m))) continue;
         if (settings() !== s) throw Error("设置已更改，请重新拉取");
         status.set(`正在解析 UID ${m.uid}`);
         const prompt = transactionPrompt(m, deps.accounts(), deps.categories());
@@ -289,6 +290,34 @@ export function createMailController(deps: { ready: Promise<void>; categories: A
     savePending();
   };
 
+  // The worker commits both results and IMAP cursor in SQLite. Acknowledge
+  // only after both Mac writes finish. Replays use stable entry IDs and sources.
+  let reading = false;
+  const drainInbox = async () => {
+    if (reading || busy()) return;
+    reading = true;
+    try {
+      const key = "ledger.inbox.seq";
+      const after = Number(await Storage.getItem(key) || 0);
+      const rows = JSON.parse(await Mail.inbox(after));
+      if (!rows.length || busy()) return;
+      busy.set(true);
+      try {
+        const batch = collectInbox(rows, after, deps.entries(), pending(), settings().handled,
+          deps.accounts(), deps.categories(), deps.tombstones?.() ?? {}, Date.now());
+        if (batch.ready.length) await deps.addEntries(batch.ready);
+        if (batch.review.length) {
+          const next = [...batch.review, ...pending()];
+          await Storage.setItem(MAIL_PENDING_KEY, JSON.stringify(next));
+          pending.set(next);
+        }
+        await Storage.setItem(key, String(batch.after));
+        status.set(`后台邮件入账 ${batch.ready.length} 笔，待确认 ${batch.review.length} 笔`);
+      } finally { busy.set(false); }
+    } catch { error.set("后台账目读取失败，将自动重试"); }
+    finally { reading = false; }
+  };
+
   Promise.all([Storage.getItem(MAIL_SETTINGS_KEY), Storage.getItem(MAIL_PENDING_KEY), deps.ready]).then(([rawSettings, rawPending]) => {
     settings.set(decodeSettings(rawSettings));
     if (settings().account.password) {
@@ -297,6 +326,10 @@ export function createMailController(deps: { ready: Promise<void>; categories: A
     }
     ruleIds.set(settings().rules.map((r) => r.id));
     pending.set(decodePending(rawPending).filter(c => !known().has(c.key)));
+    if (process.platform === "macos" && process.dataDir) {
+      void drainInbox();
+      setInterval(() => void drainInbox(), 30000);
+    }
     if (!mobile && settings().cli && settings().autoFetch && configured()) void fetchNow();
   }).catch(() => error.set("账本或邮件设置读取失败"));
   setInterval(() => {
@@ -365,7 +398,9 @@ function RuleEditor(props: { id: string; mail: MailController }) {
 
         />
       </Field>
-      <Field label="主题或正文包含（逗号分隔，留空不限）">
+      <Chip label="精确匹配邮件主题" selected={!!rule()?.exactSubject}
+        onPress={() => m.updateRule(props.id, { exactSubject: !rule()?.exactSubject })} />
+      <Field label={rule()?.exactSubject ? "完整主题（逗号分隔，必填）" : "主题或正文包含（逗号分隔，留空不限）"}>
         <TextInput
           testID={`rule-keywords-${props.id}`}
           defaultValue={initial.keywords.join(", ")}
@@ -538,7 +573,7 @@ export function MailPage(props: { section?: "review" | "models" | "rules" | "mai
       {mobile || !show("rules") ? null : <>
       <Card title="过滤规则">
         <Text class="text-xs text-muted-foreground">
-          一封邮件同时满足「发件人包含」和「主题或正文包含」才会被识别；从上到下取第一条匹配的规则。
+          按顺序匹配发件人和关键词。开启精确匹配时只检查完整主题。
         </Text>
         {() => m.ruleIds().map((id) => <RuleEditor id={id} mail={m} />)}
         <View class="flex-row gap-2">

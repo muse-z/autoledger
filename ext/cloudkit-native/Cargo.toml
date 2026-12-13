@@ -17,7 +17,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "block2",
   "NSArray",
-  "NSCoder",
+  "NSCoder", "NSURL", "NSFileManager", "NSFileCoordinator", "NSUserDefaults",
   "NSData",
   "NSDictionary",
   "NSEnumerator",
@@ -44,3 +44,6 @@ objc2-cloud-kit = { version = "0.3", default-features = false, features = [
   "CKSyncEngineRecordZoneChangeBatch",
   "CKSyncEngineState",
 ] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+dispatch2 = "0.3"

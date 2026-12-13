@@ -16,9 +16,11 @@ try {
       cpSync(join(root,file), join(cwd,file), {recursive:true});
   }
   writeFileSync(join(cwd,"nsh.json"), JSON.stringify({name:"Ledger tests",id:"com.example.ledger.tests",theme:"theme.json"}));
-  const cloud = join(cwd,"cloud.ts");
-  writeFileSync(cloud,readFileSync(cloud,"utf8").replace('from "cloudkit-native"', 'from "./offline"'));
-  for (const name of ["MailPage.tsx","store.ts","mail.test.tsx"]) {
+  for (const name of ["cloud.ts","drive.ts"]) {
+    const cloud = join(cwd,name);
+    writeFileSync(cloud,readFileSync(cloud,"utf8").replace('from "cloudkit-native"', 'from "./offline"'));
+  }
+  for (const name of ["drive.ts","MailPage.tsx","store.ts","mail.test.tsx"]) {
     const file = join(cwd,name);
     const source = readFileSync(file,"utf8").replaceAll('from "mail-native"', 'from "./offline"')
       .replaceAll('"mail-native":','"nsh":')

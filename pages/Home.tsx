@@ -189,7 +189,7 @@ function MobileHome(props: { ctx: HomeCtx }) {
         !app.store.loaded() ? (
           <Text class="text-sm text-muted-foreground">加载中…</Text>
         ) : (
-          <EntryList app={app} entries={c.shown()} empty={emptyText(c)} emptyHint={c.active() ? undefined : "点右下角的 + 记一笔"} />
+          <EntryList app={app} entries={c.shown()} empty={emptyText(c)} emptyHint={c.active() ? undefined : app.cloud.drive.phone ? "请在我的页面同步 Mac 账本" : "点右下角的 + 记一笔"} />
         )
       }
     </View>

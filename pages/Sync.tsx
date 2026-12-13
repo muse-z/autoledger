@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { cloudStatusText } from "../cloud";
 import { type AppCtx } from "../context";
 import { Button, Card, Icon, type IconName, type IconTone } from "../ui";
@@ -27,7 +27,9 @@ export function CloudStatusLine(props: { app: AppCtx; size?: "sm" | "md" }) {
 
 export function SyncPage(props: { app: AppCtx }) {
   const c = props.app.cloud;
+  const drive = c.drive;
   const busy = () => c.state() === "checking" || c.state() === "syncing";
+  if(drive.active()) return <DrivePage app={props.app}/>;
   return (
     <View class="gap-4">
       <Card>
@@ -59,4 +61,46 @@ export function SyncPage(props: { app: AppCtx }) {
       </Card>
     </View>
   );
+}
+
+function DrivePage(props:{app:AppCtx}) {
+  const c=props.app.cloud, d=c.drive, err=signal(""), busy=signal(false);
+  const run=async(fn:()=>Promise<void>)=>{
+    if(busy())return;
+    busy.set(true);err.set("");
+    try{await fn(); if(c.enabled())await c.syncNow();else c.setEnabled(true)}
+    catch(e){err.set(String(e))}finally{busy.set(false)}
+  };
+  return <View class="gap-4">
+    <Card title="iCloud Drive 文件同步">
+      <CloudStatusLine app={props.app}/>
+      <Text class="text-sm text-muted-foreground">{d.phone
+        ? "请选择 iCloud Drive 中的「我的账本」文件夹。Mac 负责记账，手机只提交「其他」订单的分类和标签。"
+        : "此 Mac 保存主账本。手机提交的分类和标签通过校验后自动合并，冲突请在下方处理。"}</Text>
+      {d.phone?<Button testID="choose-folder" label={d.linked()?"重新选择文件夹":"选择账本文件夹"} icon="cloud" onPress={()=>void run(d.choose)}/>:null}
+      <View class="flex-row gap-2">
+        {()=>c.enabled()?<Button variant="primary" testID="cloud-sync-now" label="立即同步" disabled={!d.linked()||busy()||c.state()==="syncing"} onPress={()=>void c.syncNow()}/>:null}
+        <Button testID="cloud-toggle" label={c.enabled()?"暂停同步":"开启文件同步"} onPress={()=>c.setEnabled(!c.enabled())}/>
+      </View>
+      {()=>err()?<Text class="text-destructive">{err()}</Text>:null}
+      <Text class="text-sm text-muted-foreground">打开应用、返回前台和前台使用期间每分钟同步。文件到达另一端的时间取决于 iCloud Drive。</Text>
+    </Card>
+    {d.phone?<Card title="待确认">
+      <Text class="text-foreground">{`${d.pending().length} 笔等待 Mac 处理`}</Text>
+      <Text class="text-muted-foreground">{d.notice()}</Text>
+    </Card>:<Card title="分类冲突">
+      {()=>!d.conflicts().length?<Text class="text-muted-foreground">没有待处理的冲突</Text>:d.conflicts().map(p=>{
+        const e=props.app.store.entries().find(e=>e.id===p.entryId);
+        return <View class="gap-2 py-2">
+          <Text class="text-foreground">{e?`${e.date} · ${e.note} · ¥${(e.cents/100).toFixed(2)}`:"订单已删除"}</Text>
+          <Text class="text-muted-foreground">{e?["Mac",e.category,...e.tags].join(" · "):""}</Text>
+          <Text class="text-foreground">{["手机",p.category,...p.tags].join(" · ")}</Text>
+          <View class="flex-row gap-2">
+            <Button label="保留 Mac" onPress={()=>void run(()=>d.resolve(p,false))}/>
+            {e?.category==="其他"?<Button label="采用手机打标" onPress={()=>void run(()=>d.resolve(p,true))}/>:null}
+          </View>
+        </View>;
+      })}
+    </Card>}
+  </View>;
 }

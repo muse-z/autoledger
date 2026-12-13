@@ -16,6 +16,8 @@
 //! - recordName 是记录键 UTF-8 的十六进制（键里有中文分类名，而 recordName 只能是 ASCII）。
 
 use nsh_core::prelude::*;
+#[cfg(any(target_os = "ios",target_os = "macos"))]
+mod drive;
 
 #[native_module("cloudkit-native")]
 fn native(registry: &mut Registry) {
@@ -64,6 +66,14 @@ pub struct CloudKit;
 
 #[module]
 impl CloudKit {
+    /// Folder access granted locally. Only fixed file names are accepted.
+    pub async fn drive(action: String, body: String) -> Result<String,String> {
+        #[cfg(any(target_os = "ios",target_os = "macos"))]
+        { drive::run(action,body).await }
+        #[cfg(not(any(target_os = "ios",target_os = "macos")))]
+        { let _ = (action,body); Err("文件同步需要 Mac 或 iPhone".into()) }
+    }
+
     /// 检查 iCloud 账号，创建（或恢复）CKSyncEngine。`state_dir` 是保存同步状态的目录（应用数据目录）。
     pub async fn start(container: String, state_dir: String) -> CloudStart {
         imp::start(container, state_dir).await
@@ -678,7 +688,7 @@ mod imp {
         events
     }
 
-    /// 读自己签名里的 entitlements（macOS）。iOS 上没有签名就无法运行，不需要检查。
+    /// 签名不保证包含 CloudKit。缺少授权时不能尝试构造 CKContainer。
     mod entitlements {
         #[cfg(target_os = "macos")]
         pub fn has_container(container: &str) -> bool {
@@ -712,8 +722,11 @@ mod imp {
         }
 
         #[cfg(not(target_os = "macos"))]
-        pub fn has_container(_container: &str) -> bool {
-            true
+        pub fn has_container(container: &str) -> bool {
+            // Only an explicitly provisioned CloudKit build may opt in.
+            // A personal team profile can sign an app but cannot use iCloud.
+            container != "iCloud.com.example.app"
+                && option_env!("LEDGER_SIGNED_CLOUDKIT_CONTAINER") == Some(container)
         }
     }
 

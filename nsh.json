@@ -11,6 +11,7 @@
       "path": "ext/cloudkit-native"
     }
   },
+  "capabilities": { "windows": true, "picker": true, "clipboard": true, "fs": { "read": ["${dataDir}"], "write": ["${dataDir}"] } },
   "theme": "theme.json",
   "icon": {
     "macos": "assets/icon/icon-macos.png",

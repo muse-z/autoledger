@@ -1,0 +1,17 @@
+[package]
+name = "autoledger-mail"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+mail-native = { path = "../ext/mail-native" }
+serde_json = "1"
+regex = "1"
+chrono = "0.4"
+objc2 = { version = "0.6", features = ["exception"] }
+block2 = "0.6"
+futures-channel = "0.3"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std","block2","NSArray","NSURL","NSFileManager","NSFileCoordinator","NSData","NSError","NSString","NSObject"] }

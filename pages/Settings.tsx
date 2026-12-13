@@ -1,6 +1,7 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import { type AppCtx } from "../context";
 import {
+  EMPTY_FILTER,
   budgetStatus,
   type Category,
   categoryIcon,
@@ -22,6 +23,19 @@ import { EntryForm } from "./EntryForm";
 export function MePage(props: { app: AppCtx }) {
   const { store, mail } = props.app;
   const b = store.book;
+  if (props.app.cloud.drive.phone) {
+    const app = props.app;
+    return <View class="gap-4">
+      <Card flush>
+        <ListRow testID="go-sync" icon="cloud" title="iCloud Drive 同步"
+          subtitle={app.cloud.drive.linked() ? "从 Mac 读取账本，提交打标请求" : "首次使用请选择「我的账本」文件夹"}
+          onPress={() => app.open("sync")} />
+        <ListRow testID="go-other" icon="tag" title="待分类订单" subtitle="只显示分类为「其他」的收支"
+          onPress={() => { app.filter.set({...EMPTY_FILTER,category:"其他"});app.open("home"); }} />
+      </Card>
+      <Text class="text-sm text-muted-foreground">{`共 ${store.entries().length} 笔 · ${app.cloud.drive.pending().length} 笔等待 Mac 确认`}</Text>
+    </View>;
+  }
 
   return (
     <View class="gap-4">
@@ -43,7 +57,7 @@ export function MePage(props: { app: AppCtx }) {
         <ListRow
           testID="go-sync"
           icon="cloud"
-          title="iCloud 同步"
+          title="设备同步"
           subtitle="在你的设备之间同步账本"
           right={props.app.cloud.enabled() ? "已开启" : "未开启"}
           onPress={() => props.app.open("sync")}

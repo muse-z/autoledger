@@ -43,6 +43,22 @@ test("browse categories and search the ledger on each platform",async()=>{
  expect(app.count("id:entry-demo3")).toBe(0);
  await app.wait(350);
  await app.press("id:tab-me");
+ if(app.count("id:go-other")){
+   expect(app.count("id:go-data")).toBe(0);
+   await app.press("id:go-sync");
+   await app.waitFor("id:choose-folder");
+   await app.press("id:cloud-toggle");
+   await app.waitFor("id:cloud-sync-now");
+   await app.press("id:cloud-toggle");
+   await app.back();
+   await app.press("id:go-other");
+   await app.waitFor("id:entry-demo4");
+   expect(app.count("id:entry-demo1")).toBe(0);
+   await app.press("id:entry-demo4");
+   await app.waitFor("id:label-餐饮");
+   expect(app.count("id:submit-label")).toBe(1);
+   return;
+ }
  await app.waitFor("id:go-data");
  await app.press("id:go-data");
  await app.waitFor("id:export-csv");

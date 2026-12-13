@@ -2,7 +2,7 @@
 //! TSX 层的 `net` 只有明文 TCP，做不了 TLS，所以收信放在 Rust 里。
 
 #[cfg(target_os = "macos")]
-mod cli;
+pub mod cli;
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -54,6 +54,8 @@ pub struct MailMessage {
     pub uid: u32,
     /// 文件夹的 UIDVALIDITY；它变了说明 UID 重新编号。
     pub uid_validity: u32,
+    /// 与 Python 旧账本的 Message-ID 摘要一致，UID 重置时仍可查重。
+    pub legacy_id: String,
     /// 发件人，`名字 <地址>`。
     pub from: String,
     /// 主题。
@@ -70,13 +72,45 @@ pub struct Mail;
 
 #[module]
 impl Mail {
+    /// Read the background worker's durable results without exposing its configuration.
+    pub async fn inbox(after: u32) -> Result<String, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(cli::database(include_str!("inbox.sql"), &format!(
+                    "SELECT json_group_array(json_object('seq',seq,'items',json(payload))) FROM
+                    (SELECT seq,payload FROM mail_events WHERE seq>{after} ORDER BY seq LIMIT 20);"
+                )));
+            });
+            rx.await.map_err(|_| "读取后台账目失败".to_string())?
+        }
+        #[cfg(not(target_os = "macos"))]
+        { let _ = after; Ok("[]".into()) }
+    }
+
+    /// Receipts from the last background merge, committed with the same snapshot.
+    pub async fn background() -> Result<String, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(cli::database(include_str!("inbox.sql"),
+                    "SELECT body FROM background_drive WHERE id=1;"));
+            });
+            rx.await.map_err(|_| "读取后台同步状态失败".to_string())?
+        }
+        #[cfg(not(target_os = "macos"))]
+        { Ok(String::new()) }
+    }
+
     /// Mac SQLite snapshot. Empty input reads the latest committed revision.
     pub async fn book(body: String) -> Result<String, String> {
         #[cfg(target_os = "macos")]
         {
             let (tx, rx) = futures_channel::oneshot::channel();
             std::thread::spawn(move || {
-                let _ = tx.send(cli::book(&body));
+                let _ = tx.send(hold_writer().and_then(|_| cli::book(&body)));
             });
             rx.await.map_err(|_| "账本线程退出".to_string())?
         }
@@ -156,8 +190,12 @@ fn connect(o: &FetchOptions) -> Result<Session, String> {
     let mut session = client
         .login(o.user.trim(), &password)
         .map_err(|(e, _)| format!("登录失败，请检查账号和授权码（不是登录密码）：{e}"))?;
-    // 163/126 要求客户端先发 ID（RFC 2971），否则 SELECT 会报 Unsafe Login；其他服务器忽略即可。
-    let _ = session.run_command_and_check_ok(r#"ID ("name" "autoledger" "version" "1.0")"#);
+    // Only NetEase needs ID. QQ replies with an untagged ID that imap 2.4
+    // cannot parse, leaving the tagged response queued for the next command.
+    if matches!(host, "imap.163.com" | "imap.126.com") {
+        session.run_command_and_check_ok(r#"ID ("name" "autoledger" "version" "1.0")"#)
+            .map_err(|_| "邮箱客户端身份验证失败")?;
+    }
     Ok(session)
 }
 
@@ -193,13 +231,31 @@ fn search_query(o: &FetchOptions) -> String {
     q
 }
 
+#[cfg(target_os = "macos")]
+fn legacy_id(msg: &mail_parser::Message<'_>, body: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let id = msg.header_raw("Message-ID").unwrap_or_default().trim();
+    format!("legacy:{:x}", Sha256::digest(if id.is_empty() { body } else { id.as_bytes() }))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn legacy_id(_: &mail_parser::Message<'_>, _: &[u8]) -> String { String::new() }
+
 fn fetch_blocking(o: &FetchOptions) -> Result<Vec<MailMessage>, String> {
+    fetch_decoded(o, false)
+}
+
+// The worker matches the parsed mailbox, never the display name.
+pub fn fetch_decoded(o: &FetchOptions, address_only: bool) -> Result<Vec<MailMessage>, String> {
     let mut session = connect(o)?;
     let result = (|| {
         let mailbox = session
-            .examine(quote(o.mailbox.trim()))
+            .examine(o.mailbox.trim())
             .map_err(|e| format!("打开文件夹 {} 失败：{e}", o.mailbox))?;
         let uid_validity = mailbox.uid_validity.ok_or("缺少 UIDVALIDITY")?;
+        if address_only && uid_validity != o.expected_validity {
+            return Err("UIDVALIDITY changed; verify migration cursor".into());
+        }
         let mut options = o.clone();
         options.after_uid = paging::cursor(o.expected_validity, uid_validity, o.after_uid);
         let ids = session
@@ -223,6 +279,7 @@ fn fetch_blocking(o: &FetchOptions) -> Result<Vec<MailMessage>, String> {
                 .from()
                 .and_then(|a| a.first())
                 .map(|a| match (a.name(), a.address()) {
+                    (_, addr) if address_only => addr.unwrap_or_default().to_owned(),
                     (Some(n), Some(addr)) => format!("{n} <{addr}>"),
                     (None, Some(addr)) => addr.to_string(),
                     (Some(n), None) => n.to_string(),
@@ -236,6 +293,7 @@ fn fetch_blocking(o: &FetchOptions) -> Result<Vec<MailMessage>, String> {
             out.push(MailMessage {
                 uid,
                 uid_validity,
+                legacy_id: legacy_id(&msg, body),
                 from,
                 subject: msg.subject().unwrap_or_default().to_string(),
                 date: msg.date().map(|d| d.to_rfc3339()).unwrap_or_default(),
@@ -299,4 +357,24 @@ mod tests {
         assert_eq!(msg.from().unwrap().first().unwrap().name(), Some("招商银行"));
         assert!(msg.body_text(0).unwrap().contains("您的信用卡消费人民币 25.80"));
     }
+}
+
+// Keep ownership for the lifetime of the in-memory book, not just for one save.
+#[cfg(target_os = "macos")]
+fn hold_writer() -> Result<(), String> {
+    static OWNER: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+    if OWNER.get().is_some() { return Ok(()); }
+    let dir = std::path::PathBuf::from(std::env::var_os("HOME").ok_or("缺少 HOME")?)
+        .join("Library/Application Support/com.muse-z.autoledger");
+    std::fs::create_dir_all(&dir).map_err(|_| "无法创建账本目录")?;
+    let file = std::fs::File::create(dir.join("writer.lock")).map_err(|_| "无法打开账本锁")?;
+    for _ in 0..300 {
+        if OWNER.get().is_some() { return Ok(()); }
+        if file.try_lock().is_ok() {
+            let _ = OWNER.set(file);
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("另一个进程正在使用账本".into())
 }

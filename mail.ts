@@ -10,6 +10,7 @@ export interface MailRule {
   senders: string[];
   /** 主题或正文包含其中任一；空表示不限关键词。 */
   keywords: string[];
+  exactSubject?: boolean;
   /** 兼容 v1 设置，AI 提取不读取这两个字段。 */
   kind: Kind | "auto";
   /** 猜不出分类时用的分类。 */
@@ -47,6 +48,7 @@ export interface MailSettings {
 export interface MailLike {
   uid: number;
   uidValidity: number;
+  legacyId?: string;
   from: string;
   subject: string;
   date: string;
@@ -205,7 +207,9 @@ export function matchRule(mail: MailLike, rules: readonly MailRule[]): MailRule 
       if (token.includes(".")) return domain === token || domain.endsWith("." + token);
       return !!token && from.includes(token);
     });
-    const keywordOk = r.keywords.length === 0 || r.keywords.some((k) => body.includes(k.toLowerCase()));
+    const keywordOk = r.exactSubject
+      ? r.keywords.some(k => !!k.trim() && mail.subject.trim() === k.trim())
+      : r.keywords.length === 0 || r.keywords.some((k) => body.includes(k.toLowerCase()));
     if (senderOk && keywordOk) return r;
   }
   return null;
