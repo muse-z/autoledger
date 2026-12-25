@@ -14,6 +14,10 @@ export interface Entry {
   needsCategory?: boolean;
   /** 日期 YYYY-MM-DD。 */
   date: string;
+  /** 交易发生的时刻（本地时间）HH:MM:SS，原文只到分钟时为 HH:MM；不知道就不填。 */
+  time?: string;
+  /** 支付来源：这笔钱是通过什么付的（和账户不同：微信里用储蓄卡付，账户是储蓄卡，来源是微信）。 */
+  channel?: Channel;
   createdAt: number;
   /** 账户（转账时为转出账户）。 */
   accountId: string;
@@ -24,6 +28,63 @@ export interface Entry {
   source?: string;
   /** 由周期账单生成时，周期账单的 id。 */
   recurringId?: string;
+}
+
+export type Channel = "alipay" | "wechat" | "unionpay" | "card" | "other";
+
+export const CHANNELS: { value: Channel; label: string }[] = [
+  { value: "alipay", label: "支付宝" },
+  { value: "wechat", label: "微信" },
+  { value: "unionpay", label: "云闪付" },
+  { value: "card", label: "银行卡" },
+  { value: "other", label: "其他" },
+];
+
+export function isChannel(v: unknown): v is Channel {
+  return CHANNELS.some((c) => c.value === v);
+}
+
+/** 支付来源的中文名；没有来源返回空串。 */
+export function channelLabel(c: Channel | undefined): string {
+  return CHANNELS.find((x) => x.value === c)?.label ?? "";
+}
+
+/** 从交易原文判断支付来源：提到支付宝、微信（财付通）、云闪付（银联）的按它算，否则是「其他」。 */
+export function detectChannel(...texts: string[]): Channel {
+  for (const t of texts) {
+    if (/支付宝|alipay/i.test(t)) return "alipay";
+    if (/微信|财付通|wechat|weixin|tenpay/i.test(t)) return "wechat";
+    if (/云闪付|银联|unionpay/i.test(t)) return "unionpay";
+  }
+  return "other";
+}
+
+/** 时刻 HH:MM 或 HH:MM:SS（24 小时制）。 */
+export function isTime(s: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(s);
+}
+
+/** 现在的本地时刻 HH:MM:SS。 */
+export function timeString(now: Date = new Date()): string {
+  return `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+}
+
+/**
+ * 一笔账的时刻。有记录的用记录的；老数据没有这个字段时，旧账本导入的和当天手动记的
+ * 用 createdAt 换算（它们的 createdAt 就是交易或记账的那一刻）；邮件导入、周期账单、补记的不猜。
+ */
+export function entryTime(e: Entry): string {
+  if (e.time) return e.time;
+  if (e.recurringId || e.createdAt < 1e11) return "";
+  if (e.source && !e.source.startsWith("legacy:")) return "";
+  const at = new Date(e.createdAt);
+  return todayString(at) === e.date ? timeString(at) : "";
+}
+
+/** 日期加时刻："2026-12-25 14:32:05"；没有时刻只有日期。 */
+export function entryWhen(e: Entry): string {
+  const t = entryTime(e);
+  return t ? `${e.date} ${t}` : e.date;
 }
 
 export type AccountType = "cash" | "debit" | "credit" | "alipay" | "wechat" | "invest" | "other";
@@ -255,7 +316,13 @@ export function entriesOfMonth(entries: readonly Entry[], month: string): Entry[
 }
 
 export function sortEntries(entries: readonly Entry[]): Entry[] {
-  return [...entries].sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1));
+  // 同一天里按时刻从晚到早；有一边没有时刻就按记录的先后。
+  return [...entries].sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    const ta = entryTime(a), tb = entryTime(b);
+    if (ta && tb && ta !== tb) return ta < tb ? 1 : -1;
+    return b.createdAt - a.createdAt;
+  });
 }
 
 export const isRefund = (e: Entry) => e.kind === "income" && (e.category === "退款" || e.tags.includes("退款"));
@@ -516,6 +583,8 @@ function decodeEntry(e: any, accountIds: Set<string>): Entry | null {
     category: e.kind === "transfer" ? "" : typeof e.category === "string" ? e.category : "其他",
     note: typeof e.note === "string" ? e.note : "",
     ...(e.needsCategory === true ? {needsCategory:true} : {}),
+    ...(typeof e.time === "string" && isTime(e.time) ? { time: e.time } : {}),
+    ...(isChannel(e.channel) ? { channel: e.channel } : {}),
     date: e.date,
     createdAt: Number(e.createdAt) || 0,
     accountId,
@@ -600,7 +669,7 @@ export function categoryIcon(categories: readonly Category[], kind: TxKind, name
 
 // ---------- CSV ----------
 
-const CSV_HEADER = ["日期", "类型", "金额", "分类", "账户", "转入账户", "备注", "标签"];
+const CSV_HEADER = ["日期", "类型", "金额", "分类", "账户", "转入账户", "备注", "标签", "时间", "支付来源"];
 const KIND_TEXT: Record<TxKind, string> = { expense: "支出", income: "收入", transfer: "转账" };
 
 function csvCell(s: string): string {
@@ -612,7 +681,7 @@ export function toCsv(entries: readonly Entry[], accounts: readonly Account[]): 
   const rows = sortEntries(entries)
     .reverse()
     .map((e) =>
-      [e.date, KIND_TEXT[e.kind], (e.cents / 100).toFixed(2), e.category, name.get(e.accountId) ?? "", e.toAccountId ? name.get(e.toAccountId) ?? "" : "", e.note, e.tags.join(" ")]
+      [e.date, KIND_TEXT[e.kind], (e.cents / 100).toFixed(2), e.category, name.get(e.accountId) ?? "", e.toAccountId ? name.get(e.toAccountId) ?? "" : "", e.note, e.tags.join(" "), entryTime(e), channelLabel(e.channel)]
         .map(csvCell)
         .join(","),
     );
@@ -659,12 +728,12 @@ export interface CsvImport {
   skipped: number;
 }
 
-/** 读本应用导出的 CSV（列：日期,类型,金额,分类,账户,转入账户,备注,标签）。缺的账户和分类会新建。 */
+/** 读本应用导出的 CSV（列：日期,类型,金额,分类,账户,转入账户,备注,标签,时间,支付来源；后两列可以没有）。缺的账户和分类会新建。 */
 export function fromCsv(text: string, book: Pick<Book, "accounts" | "categories">, makeId: () => string, now: number): CsvImport {
   const rows = parseCsv(text);
   const header = rows[0]?.map((h) => h.trim()) ?? [];
   const col = (n: string) => header.indexOf(n);
-  const [iDate, iKind, iAmt, iCat, iAcc, iTo, iNote, iTags] = CSV_HEADER.map(col);
+  const [iDate, iKind, iAmt, iCat, iAcc, iTo, iNote, iTags, iTime, iChannel] = CSV_HEADER.map(col);
   const out: CsvImport = { entries: [], newAccounts: [], newCategories: [], skipped: 0 };
   if (iDate < 0 || iAmt < 0) {
     out.skipped = Math.max(0, rows.length - 1);
@@ -706,7 +775,13 @@ export function fromCsv(text: string, book: Pick<Book, "accounts" | "categories"
       categories.push(c);
       out.newCategories.push(c);
     }
-    out.entries.push({ id: makeId(), kind, cents, category, note: get(iNote), date, createdAt: now, accountId, toAccountId, tags: parseTags(get(iTags)) });
+    const time = get(iTime);
+    const channel = CHANNELS.find((c) => c.label === get(iChannel) || c.value === get(iChannel))?.value;
+    out.entries.push({
+      id: makeId(), kind, cents, category, note: get(iNote), date, createdAt: now, accountId, toAccountId, tags: parseTags(get(iTags)),
+      ...(isTime(time) ? { time } : {}),
+      ...(channel && kind !== "transfer" ? { channel } : {}),
+    });
   }
   return out;
 }

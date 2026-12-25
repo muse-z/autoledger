@@ -238,7 +238,7 @@ async function syncByHand(app: App) {
   await app.press("id:go-sync");
   await app.press("id:cloud-sync-now");
   await app.waitFor("已同步 · 刚刚");
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
 }
 
@@ -336,7 +336,7 @@ test("iCloud data deleted in Settings: sync turns off and local data stays", asy
   await app.press("id:cloud-sync-now");
   await app.waitFor("iCloud 中的记账数据已被删除，同步已关闭。本机数据保留，可以重新开启同步把它上传。");
   expect(JSON.parse(app.storage()[CLOUD_SETTINGS_KEY]).enabled).toBe(false);
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
   expect(app.texts()).toContain("-5.00");
   expect(JSON.parse(app.storage()[CLOUD_SYNCED_KEY])).toEqual({});
@@ -360,7 +360,7 @@ test("changes made while sync is off are uploaded when it is turned back on", as
   await app.press("id:tab-me");
   await app.press("id:go-sync");
   await app.press("id:cloud-toggle"); // 关
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
   await app.press("id:fab-add");
   await app.type("id:amount", "9");

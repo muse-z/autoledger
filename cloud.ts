@@ -4,7 +4,9 @@ import { applySuggestion } from "./proposals";
 //
 // CloudKit 本身在 ext/cloudkit-native（CKSyncEngine，私有数据库，记录区 Ledger）。
 // 一次同步：拉取 → 合并进本机 → 上传本机与服务器不同的记录 → 处理冲突（本机更新的再传一次）。
-// 时机：启动时、本机改动后 2 秒（只上传）、每 60 秒、回到前台、手动「立即同步」。
+// 时机（Mac）：启动时、本机改动后 2 秒（只上传）、每 60 秒、回到前台、手动「立即同步」。
+// 时机（手机）：每次启动刷新一次；回到前台或一直开着时，距上次刷新超过 5 分钟再刷新；手动「立即同步」随时可以。
+// 手机每次刷新后过几秒再读一次：系统只是「开始下载」iCloud Drive 里的新文件，第一次读到的可能还是旧的。
 
 import { effect, lifecycle, signal, Storage, untracked } from "nsh";
 import { createDrive } from "./drive";
@@ -24,6 +26,15 @@ export const CLOUD_SYNCED_KEY = "ledger.cloud.synced.v2";
 
 const DEBOUNCE_MS = 2000;
 const INTERVAL_MS = 60_000;
+/** 手机：距上次刷新超过这么久，回到前台（或一直开着）才再刷新。 */
+export const PHONE_REFRESH_MS = 5 * 60_000;
+/** 手机：刷新后隔这么久再读一次，接住刚下载完的新文件。 */
+const PHONE_RECHECK_MS = 8_000;
+
+/** 手机现在该不该自动刷新：这次启动还没刷新过（last 为 0），或距上次超过 5 分钟。 */
+export function phoneRefreshDue(last: number, now: number): boolean {
+  return !last || now - last > PHONE_REFRESH_MS;
+}
 /** 一次同步里，冲突后重传最多几轮。 */
 const MAX_ROUNDS = 3;
 
@@ -193,6 +204,20 @@ export function createCloudSync(store: Store) {
     set("synced");
   };
 
+  const phone = process.platform === "ios" || process.platform === "android";
+  /** 手机上一次自动刷新的时刻；每次启动从 0 开始，所以启动必刷新。 */
+  let refreshedAt = 0;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
+  /** 手机的自动刷新：记下时刻，刷新，过几秒再读一次。 */
+  const refreshPhone = async () => {
+    refreshedAt = Date.now();
+    clearTimeout(recheck);
+    await syncNow();
+    recheck = setTimeout(() => {
+      if (enabled() && lifecycle() === "active") void syncNow();
+    }, PHONE_RECHECK_MS);
+  };
+
   /** 同步一次（fetch 为假时只上传）；正在同步时，等这次结束再来一次。 */
   const syncNow = async (opts: { fetch?: boolean } = {}): Promise<void> => {
     const fetch = opts.fetch ?? true;
@@ -246,7 +271,7 @@ export function createCloudSync(store: Store) {
       // 设置损坏：当作没开
     }
     await store.ready;
-    if (enabled()) await syncNow();
+    if (enabled()) await (phone ? refreshPhone() : syncNow());
   };
 
   // 本机改动后稍等再上传，连续记好几笔只传一次。
@@ -256,14 +281,19 @@ export function createCloudSync(store: Store) {
     clearTimeout(debounce);
     debounce = setTimeout(() => void syncNow({ fetch: false }), DEBOUNCE_MS);
   });
-  // 回到前台时拉一次（另一台设备可能刚改过）。
+  // 回到前台时拉一次（另一台设备可能刚改过）。手机只在距上次刷新超过 5 分钟时拉。
   effect(() => {
-    if (lifecycle() === "active" && untracked(enabled) && untracked(store.loaded)) void syncNow();
+    if (lifecycle() !== "active" || !untracked(enabled) || !untracked(store.loaded)) return;
+    if (!phone) void syncNow();
+    else if (phoneRefreshDue(refreshedAt, Date.now())) void refreshPhone();
   });
   setInterval(() => {
     // Mac 客户端持有账本写锁时，后台服务会让出同步，即使窗口不在前台。
     const desktopDrive = process.platform === "macos" && drive.active();
-    if (enabled() && (desktopDrive || lifecycle() === "active")) void syncNow();
+    if (!enabled() || !(desktopDrive || lifecycle() === "active")) return;
+    // 手机一直开着：每分钟看一眼，满 5 分钟才刷新。
+    if (!phone) void syncNow();
+    else if (phoneRefreshDue(refreshedAt, Date.now())) void refreshPhone();
   }, INTERVAL_MS);
 
   return { drive, enabled, state, message, lastSyncAt, setEnabled, syncNow, start };

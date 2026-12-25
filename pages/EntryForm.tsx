@@ -1,6 +1,6 @@
 import { computed, type JSX, signal, Text, View } from "nsh";
 import { type AppCtx } from "../context";
-import { accountTypeIcon, addDays, centsToInput, DEFAULT_ACCOUNT_ID, type Entry, isDate, type Kind, parseAmount, parseTags, todayString, type TxKind } from "../ledger";
+import { accountTypeIcon, addDays, centsToInput, type Channel, CHANNELS, DEFAULT_ACCOUNT_ID, type Entry, entryTime, isDate, isTime, type Kind, parseAmount, parseTags, timeString, todayString, type TxKind } from "../ledger";
 import { Button, Card, Chip, Field, IconBadge, Pressable, resolveIcon, Segmented, TextInput } from "../ui";
 
 export interface FormValues {
@@ -10,6 +10,10 @@ export interface FormValues {
   accountId: string;
   toAccountId?: string;
   date: string;
+  /** 交易时刻，可以不填。 */
+  time?: string;
+  /** 支付来源，可以不选；转账没有。 */
+  channel?: Channel;
   note: string;
   tags: string[];
 }
@@ -20,7 +24,7 @@ const KINDS: { value: TxKind; label: string }[] = [
   { value: "transfer", label: "转账" },
 ];
 
-/** 记账表单：类型、金额、分类、账户、日期、备注、标签。 */
+/** 记账表单：类型、金额、分类、账户、支付来源、日期和时间、备注、标签。 */
 export function EntryForm(props: {
   app: AppCtx;
   initial: Partial<Entry>;
@@ -41,6 +45,9 @@ export function EntryForm(props: {
   const accountId = signal(init.source && !init.accountId ? "" : init.accountId && store.accounts().some((a) => a.id === init.accountId) ? init.accountId : DEFAULT_ACCOUNT_ID);
   const toAccountId = signal(init.toAccountId ?? activeAccounts.find((a) => a.id !== accountId())?.id ?? DEFAULT_ACCOUNT_ID);
   const date = signal(init.date ?? todayString());
+  // 新记一笔默认是现在；改已有的用它原来的时刻；邮件来的没有时刻就留空，不拿现在顶替。
+  const time = signal(init.id ? entryTime(init as Entry) : init.time ?? (init.source ? "" : timeString()));
+  const channel = signal<Channel | "">(init.channel ?? "");
   const note = signal(init.note ?? "");
   const tags = signal((init.tags ?? []).map((t) => `#${t}`).join(" "));
   const error = signal("");
@@ -64,6 +71,10 @@ export function EntryForm(props: {
       error.set("日期格式应为 YYYY-MM-DD");
       return null;
     }
+    if (time().trim() && !isTime(time().trim())) {
+      error.set("时间格式应为 HH:MM:SS，也可以留空");
+      return null;
+    }
     if (!accountId()) {
       error.set("请选择交易账户");
       return null;
@@ -79,6 +90,8 @@ export function EntryForm(props: {
       accountId: accountId(),
       toAccountId: kind() === "transfer" ? toAccountId() : undefined,
       date: date().trim(),
+      time: time().trim() || undefined,
+      channel: kind() === "transfer" ? undefined : channel() || undefined,
       note: note().trim(),
       tags: parseTags(tags()),
     };
@@ -93,6 +106,7 @@ export function EntryForm(props: {
       amount.set("");
       note.set("");
       tags.set("");
+      time.set(timeString());
     }
   };
 
@@ -144,6 +158,13 @@ export function EntryForm(props: {
               </View>
             </Field>
             <Field label="账户">{accountChips(accountId, (id) => accountId.set(id), "account")}</Field>
+            <Field label="支付来源" hint="通过什么付的，可以不选">
+              <View class="flex-row flex-wrap gap-2">
+                {CHANNELS.map((c) => (
+                  <Chip testID={`channel-${c.value}`} label={c.label} selected={channel() === c.value} onPress={() => channel.set(channel() === c.value ? "" : c.value)} />
+                ))}
+              </View>
+            </Field>
           </>
         )
       }
@@ -152,6 +173,12 @@ export function EntryForm(props: {
           <TextInput testID="date" placeholder="YYYY-MM-DD" value={date()} onChange={(e) => date.set(e.value)} class="w-36" />
           <Chip label="今天" selected={date() === todayString()} onPress={() => date.set(todayString())} />
           <Chip label="昨天" selected={date() === addDays(todayString(), -1)} onPress={() => date.set(addDays(todayString(), -1))} />
+        </View>
+      </Field>
+      <Field label="时间" hint="几点几分几秒，可以留空">
+        <View class="flex-row items-center gap-2">
+          <TextInput testID="time" placeholder="HH:MM:SS" value={time()} onChange={(e) => time.set(e.value)} class="w-36" />
+          <Chip testID="time-now" label="现在" selected={false} onPress={() => time.set(timeString())} />
         </View>
       </Field>
       <View class={props.app.desktop ? "flex-row gap-4" : "gap-5"}>

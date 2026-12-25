@@ -4,7 +4,7 @@ import { type Accessor, computed, type JSX, signal, Storage, Text, View } from "
 
 import { Mail } from "mail-native";
 import { CLIS, eligible, possibleDuplicate, review, ruleDraft, rulePrompt, transactionPrompt } from "./ai";
-import { type Category, type Entry, formatCents, newId, todayString } from "./ledger";
+import { type Category, channelLabel, type Entry, formatCents, newId, todayString } from "./ledger";
 import { type Account } from "./ledger";
 import {
   type Candidate,
@@ -463,7 +463,7 @@ export function MailPage(props: { section?: "review" | "models" | "rules" | "mai
                   <View class="flex-row items-center gap-3">
                     <View class="flex-1 gap-0.5">
                       <Text class="text-base text-foreground">{c.note ? `${c.category} · ${c.note}` : c.category}</Text>
-                      <Text class="text-xs text-muted-foreground">{`${c.date} · ${c.rule}`}</Text>
+                      <Text class="text-xs text-muted-foreground">{[c.time ? `${c.date} ${c.time}` : c.date, channelLabel(c.channel), c.rule].filter(Boolean).join(" · ")}</Text>
                     </View>
                     <Text class={c.kind === "income" ? "text-base font-semibold text-chart-2" : "text-base font-semibold text-foreground"}>
                       {`${c.kind === "income" ? "+" : "-"}${formatCents(c.cents)}`}

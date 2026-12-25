@@ -1,6 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { cloudStatusText } from "../cloud";
 import { type AppCtx } from "../context";
+import { entryWhen } from "../ledger";
 import { Button, Card, Icon, type IconName, type IconTone } from "../ui";
 
 const STATE_ICON: Record<string, { icon: IconName; tone: IconTone }> = {
@@ -83,7 +84,9 @@ function DrivePage(props:{app:AppCtx}) {
         <Button testID="cloud-toggle" label={c.enabled()?"暂停同步":"开启文件同步"} onPress={()=>c.setEnabled(!c.enabled())}/>
       </View>
       {()=>err()?<Text class="text-destructive">{err()}</Text>:null}
-      <Text class="text-sm text-muted-foreground">打开应用、返回前台和前台使用期间每分钟同步。文件到达另一端的时间取决于 iCloud Drive。</Text>
+      <Text class="text-sm text-muted-foreground">{d.phone
+        ? "每次打开应用刷新一次；之后回到应用或一直开着时，距上次刷新超过 5 分钟会再刷新。想马上看到最新数据可以点「立即同步」。文件到达的时间取决于 iCloud Drive。"
+        : "打开应用、返回前台和前台使用期间每分钟同步。文件到达另一端的时间取决于 iCloud Drive。"}</Text>
     </Card>
     {d.phone?<Card title="待确认">
       <Text class="text-foreground">{`${d.pending().length} 笔等待 Mac 处理`}</Text>
@@ -92,7 +95,7 @@ function DrivePage(props:{app:AppCtx}) {
       {()=>!d.conflicts().length?<Text class="text-muted-foreground">没有待处理的冲突</Text>:d.conflicts().map(p=>{
         const e=props.app.store.realEntries().find(e=>e.id===p.entryId);
         return <View class="gap-2 py-2">
-          <Text class="text-foreground">{e?`${e.date} · ${e.note} · ¥${(e.cents/100).toFixed(2)}`:"订单已删除"}</Text>
+          <Text class="text-foreground">{e?`${entryWhen(e)} · ${e.note} · ¥${(e.cents/100).toFixed(2)}`:"订单已删除"}</Text>
           <Text class="text-muted-foreground">{e?["Mac",e.category,...e.tags].join(" · "):""}</Text>
           <Text class="text-foreground">{["手机",p.category,...p.tags,p.note].filter(Boolean).join(" · ")}</Text>
           <View class="flex-row gap-2">

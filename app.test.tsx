@@ -67,7 +67,7 @@ test("transfer between accounts updates balances, not income/expense", async () 
   await app.press("id:save");
   expect(app.texts()).toContain("800.00");
   expect(app.texts()).toContain("200.00");
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
   expect(app.texts()).toContain("储蓄卡 → 支付宝");
   expect(app.value("id:sum-expense") ?? app.texts()).toBeTruthy();
@@ -256,4 +256,18 @@ test("Mac navigation separates models, rules, mailbox and review", async () => {
   expect(app.texts()).toContain("没有待确认的账目");
   await app.press("id:nav-overview");
   await app.waitFor("id:segment-累计");
+});
+
+test("the Mac sidebar shows the version and a check for updates; the phone does not", async () => {
+  const mac = await open("./App.tsx", { platform: "macos", width: 1320, height: 820 });
+  await mac.waitFor("id:app-version");
+  expect(mac.texts().some((t) => /^版本 (\d+\.\d+\.\d+|开发版)$/.test(t))).toBe(true);
+  // 开发运行时查不到新版本；点了不应报错，界面照常可用
+  await mac.press("id:check-update");
+  await mac.press("id:nav-stats");
+  await mac.waitFor("id:stats-total");
+
+  const phone = await open("./App.tsx");
+  await phone.waitFor("id:tab-home");
+  expect(phone.count("id:check-update")).toBe(0);
 });

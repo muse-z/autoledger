@@ -1,6 +1,6 @@
 import { signal, Text, View } from "nsh";
 import { Button, Card, Chip, TextInput } from "../ui";
-import { formatCents, parseTags, type Entry } from "../ledger";
+import { channelLabel, entryWhen, formatCents, parseTags, type Entry } from "../ledger";
 import { editable, userTags, allowed } from "../drive";
 import type { AppCtx } from "../context";
 
@@ -26,7 +26,7 @@ export function LabelOrder(props:{app:AppCtx;entry?:Entry}) {
   return <View class="gap-4">
     <Card title={e.note||e.category}>
       <Text class="text-3xl font-bold text-foreground tabular-nums">{`¥${formatCents(e.cents)}`}</Text>
-      <Text class="text-sm text-muted-foreground">{`${e.date} · ${app.store.accountName(e.accountId)} · ${e.category}`}</Text>
+      <Text class="text-sm text-muted-foreground">{[entryWhen(e), channelLabel(e.channel), app.store.accountName(e.accountId), e.category].filter(Boolean).join(" · ")}</Text>
       <Text class="text-sm text-muted-foreground">{e.tags.map(t=>"#"+t).join(" ")}</Text>
     </Card>
     {current ? <Card title="等待 Mac 确认"><Text class="text-foreground">{[current.category,...current.tags,current.note].filter(Boolean).join(" · ")}</Text></Card>

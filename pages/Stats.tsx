@@ -2,7 +2,7 @@ import { insights } from "../insights";
 import { computed, signal, Text, token, View } from "nsh";
 import { Bar, Pie, Plot, PlotAxis } from "nsh/base/plot";
 import { type AppCtx } from "../context";
-import { todayString, byCategory, categoryIcon, dailyExpense, EMPTY_FILTER, formatCents, type Kind, monthOf, monthlyTrend, shiftMonth, summarize } from "../ledger";
+import { todayString, byCategory, categoryIcon, channelLabel, dailyExpense, entryWhen, EMPTY_FILTER, formatCents, type Kind, monthOf, monthlyTrend, shiftMonth, summarize } from "../ledger";
 import { Card, CHART_TOKENS, Empty, Icon, IconBadge, IconButton, Pressable, Segmented, Stat } from "../ui";
 
 type Period = "month" | "year";
@@ -180,7 +180,7 @@ export function StatsPage(props: { app: AppCtx }) {
             </View>
             <View class="min-w-0 flex-1 gap-0.5">
               <Text class="text-sm text-foreground line-clamp-1">{e.note||e.category}</Text>
-              <Text class="text-xs text-muted-foreground">{e.date.slice(5)+" · "+e.category}</Text>
+              <Text class="text-xs text-muted-foreground">{[entryWhen(e).slice(5), channelLabel(e.channel), e.category].filter(Boolean).join(" · ")}</Text>
             </View>
             <Text class="text-sm font-semibold tabular-nums text-foreground">{formatCents(e.cents)}</Text>
             <Icon name="chevron-right" size="xs" tone="muted-foreground"/>

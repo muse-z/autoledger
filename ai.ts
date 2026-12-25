@@ -1,4 +1,4 @@
-import type { Account, Category, Entry } from "./ledger";
+import { type Account, type Category, detectChannel, type Entry, isTime, timeString, todayString } from "./ledger";
 import { mailKey, type Candidate, type MailLike, type MailRule, type MailSettings } from "./mail";
 
 export const CLIS = ["codex", "claude", "pi"] as const;
@@ -28,8 +28,8 @@ export function ruleDraft(raw: string, id: string): MailRule {
 }
 
 export function transactionPrompt(m: MailLike, accounts: Account[], categories: Category[]) {
-  return instruction + `提取全部交易，返回 {"transactions":[{"kind":"expense","currency":"CNY","cents":1890,"merchant":"商户","date":"YYYY-MM-DD","category":"分类","accountId":"账户ID","evidence":"含交易动作、币种和唯一交易金额的原文短句","ambiguities":[]}]}。
-kind 为 expense/income/refund/transfer/repayment/unknown。金额为整数分，排除余额和额度。按交易发生日期。用途或分类不明时选择其他，categoryUncertain 设为 true。禁止猜测，影响入账事实的歧义在 ambiguities 列出原因。非交易返回空数组。` +
+  return instruction + `提取全部交易，返回 {"transactions":[{"kind":"expense","currency":"CNY","cents":1890,"merchant":"商户","date":"YYYY-MM-DD","time":"HH:MM:SS","category":"分类","accountId":"账户ID","evidence":"含交易动作、币种和唯一交易金额的原文短句","ambiguities":[]}]}。
+kind 为 expense/income/refund/transfer/repayment/unknown。金额为整数分，排除余额和额度。按交易发生日期。time 为原文写明的交易发生时刻（24 小时制，原文只到分钟就写 HH:MM），原文没有写时刻则为空字符串，不要用邮件发送时间代替。用途或分类不明时选择其他，categoryUncertain 设为 true。禁止猜测，影响入账事实的歧义在 ambiguities 列出原因。非交易返回空数组。` +
     JSON.stringify({
       accounts: accounts.filter(a => !a.archived).map(a => ({ id: a.id, name: redact(a.name), type: a.type })),
       categories: categories.filter(c => !c.archived).map(c => [c.kind, c.name]),
@@ -42,6 +42,23 @@ function supportedAmount(evidence: string, cents: number) {
   const numbers = evidence.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? [];
   return numbers.length === 1 && Number(numbers[0]) === cents / 100 &&
     /元|人民币|¥|￥|CNY|RMB/i.test(evidence) && !/余额|额度|可用|积分|美元|日元|港元/.test(evidence);
+}
+
+/** 原文里是否真的写了这个时刻（14:32、14:32:05、14时32分、14点32分），防止模型编一个。 */
+export function timeInText(time: string, text: string) {
+  const [h, m] = time.split(":");
+  return text.includes(time) || text.includes(`${h}:${m}`) || new RegExp(`(^|\\D)0?${Number(h)}[时点]${m}分?`).test(text);
+}
+
+/**
+ * 交易时刻：模型给的要在原文里找得到；原文没写就用邮件的发送时间，
+ * 但只在邮件是交易当天发的时候用（隔天才发的账单邮件，发送时间不是交易时间）。
+ */
+export function transactionTime(given: unknown, date: string, m: MailLike): string | undefined {
+  if (typeof given === "string" && isTime(given.trim()) && timeInText(given.trim(), m.subject + "\n" + m.text)) return given.trim();
+  const sent = new Date(m.date);
+  if (date && Number.isFinite(sent.getTime()) && todayString(sent) === date) return timeString(sent);
+  return undefined;
 }
 
 export function possibleDuplicate(c: Candidate, others: (Entry | Candidate)[]) {
@@ -84,7 +101,9 @@ export function review(raw: string, m: MailLike, s: MailSettings, rule: MailRule
 
     const merchant = typeof t.merchant === "string" ? t.merchant.trim() : "";
 
-    return { key: index ? key + "#" + index : key, kind, cents, date: date || today, category: uncertain || !merchant ? "其他" : category?.name ?? "其他",
+    const time = transactionTime(t.time, date, m);
+    return { key: index ? key + "#" + index : key, kind, cents, date: date || today, ...(time ? { time } : {}),
+      channel: detectChannel(evidence + merchant, m.subject + m.text), category: uncertain || !merchant ? "其他" : category?.name ?? "其他",
       accountId: account?.id ?? "", note: merchant || m.subject, from: m.from, subject: m.subject, rule: rule.name,
       issues, evidence, original: m.text, suggestedKind: direction === "transfer" || t.kind === "repayment" ? "transfer" : kind };
   });

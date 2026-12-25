@@ -1,7 +1,7 @@
 // 演示数据：一本虚构的账本，用于截图和给别人演示。只放在内存里，不写入本机存储，也不参与 iCloud 同步。
 // 同一天生成的内容相同（随机数由固定种子产生），到今天为止，不含未来日期。
 
-import { addDays, type Book, daysInMonth, emptyBook, type Entry, nextOccurrence, pad2, type Recurring, shiftMonth, type TxKind } from "./ledger";
+import { addDays, type Book, type Channel, daysInMonth, emptyBook, type Entry, nextOccurrence, pad2, type Recurring, shiftMonth, type TxKind } from "./ledger";
 
 /** 演示账目的 id 前缀，便于和真实数据区分。 */
 export const DEMO_PREFIX = "demo-";
@@ -26,7 +26,11 @@ export function demoBook(today: string, months = 6): Book {
   const add = (date: string, kind: TxKind, cents: number, category: string, note: string, accountId: string, extra: Partial<Entry> = {}) => {
     if (date > today) return;
     n += 1;
-    entries.push({ id: `${DEMO_PREFIX}${n}`, kind, cents, category: kind === "transfer" ? "" : category, note, date, createdAt: n, accountId, tags: [], ...extra });
+    // 时刻按这笔账的性质给个合理的钟点；来源跟着付款账户走，刷信用卡的随机走微信、支付宝或直接刷卡。
+    const hour = /午饭|简餐|外卖/.test(note) ? 12 : /咖啡/.test(note) ? 9 + Math.floor(rand() * 7) : /地铁/.test(note) ? pick([8, 9, 18, 19]) : /聚餐|火锅|晚饭|电影/.test(note) ? 18 + Math.floor(rand() * 4) : 8 + Math.floor(rand() * 14);
+    const time = `${pad2(hour)}:${pad2(Math.floor(rand() * 60))}:${pad2(Math.floor(rand() * 60))}`;
+    const channel: Channel | undefined = kind === "transfer" ? undefined : accountId === "acc-alipay" ? "alipay" : accountId === "acc-wechat" ? "wechat" : accountId === "acc-credit" ? pick(["wechat", "alipay", "card"] as const) : accountId === "acc-debit" ? "card" : "other";
+    entries.push({ id: `${DEMO_PREFIX}${n}`, kind, cents, category: kind === "transfer" ? "" : category, note, date, time, ...(channel ? { channel } : {}), createdAt: n, accountId, tags: [], ...extra });
   };
 
   const startMonth = shiftMonth(today.slice(0, 7), -(months - 1));

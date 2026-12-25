@@ -1,4 +1,4 @@
-import { isDate, type Book, type CsvImport } from "./ledger";
+import { detectChannel, isDate, type Book, type CsvImport } from "./ledger";
 
 export interface LegacySummary {
   expense: number;
@@ -36,7 +36,11 @@ export function legacyPreview(text: string, book: Book): ImportPreview {
       out.newCategories.push({ kind, name: category, archived: false, icon: "📁" });
     out.entries.push({ id, source: id, date: row.posted.slice(0, 10), kind, category, accountId,
       cents: row.cents, note: [row.merchant, row.note].filter(Boolean).join(" · "),
-      createdAt: Date.parse(row.posted) || 0, tags: ["旧账本", ...(row.kind === "refund" ? ["退款"] : [])] });
+      createdAt: Date.parse(row.posted) || 0,
+      // 旧账本的时间戳就是交易时刻，按原文写的钟点记（不换算时区）。
+      ...(/^\d{4}-\d\d-\d\d[T ]([01]\d|2[0-3]):[0-5]\d:[0-5]\d/.test(row.posted) ? { time: row.posted.slice(11, 19) } : {}),
+      channel: detectChannel(String(row.merchant ?? ""), String(row.note ?? "")),
+      tags: ["旧账本", ...(row.kind === "refund" ? ["退款"] : [])] });
   }
   if (out.entries.length && !existing) out.newAccounts.push({ id: accountId, name: "招行历史账本", type: "debit",
     initialCents: 0, archived: false, excludeFromTotal: true });

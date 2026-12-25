@@ -1,8 +1,9 @@
 import process from "process";
 import { OverviewPage } from "./pages/Phone";
-import { type JSX, Keyboard, mount, platform, Scroll, signal, Text, View } from "nsh";
+import { appInfo, type JSX, Keyboard, mount, platform, Scroll, signal, Text, View } from "nsh";
 import { createNavStack, NavPage, NavStack } from "nsh/base";
 import { titleBar, Window } from "nsh/desktop";
+import { promptForUpdate } from "nsh/updater";
 import { type AppCtx, type Route, type Tab } from "./context";
 import { EMPTY_FILTER, monthOf, todayString } from "./ledger";
 import { createCloudSync } from "./cloud";
@@ -101,7 +102,7 @@ function mailDraftRoute(c: Parameters<NonNullable<Parameters<typeof MailPage>[0]
   return {
     name: "edit",
     mailKey: c.key,
-    draft: { source: c.key, kind: c.suggestedKind ?? c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, accountId: c.accountId },
+    draft: { source: c.key, kind: c.suggestedKind ?? c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, time: c.time, channel: c.channel, accountId: c.accountId },
   };
 }
 
@@ -141,6 +142,24 @@ function DemoBanner(props: { app: AppCtx }) {
       </View>
     );
   };
+}
+
+// ---------- 自动更新（电脑端） ----------
+
+/** 多久自动检查一次新版本。 */
+const UPDATE_CHECK_MS = 6 * 60 * 60_000;
+
+/**
+ * 检查新版本，用系统自带的更新窗口（新版本号、更新说明、跳过 / 稍后 / 安装，可勾选以后自动安装）。
+ * quiet：自动检查，没有新版本或检查失败时什么都不显示；用户点「检查更新」时不带 quiet，会告诉结果。
+ * 只有打包安装的应用能更新；用 nsh run 开发运行时检查不到新版本。
+ */
+function checkForUpdates(quiet: boolean) {
+  try {
+    void promptForUpdate({ quiet, locale: "zh" }).catch(() => {});
+  } catch {
+    // 这个平台没有更新功能
+  }
 }
 
 // ---------- 电脑端 ----------
@@ -197,6 +216,10 @@ function Sidebar(props: { app: AppCtx }) {
         </View>
         {() => (app.cloud.enabled() ? <CloudStatusLine app={app} size="sm" /> : null)}
         <Text class="text-xs text-muted-foreground">{`${app.store.entries().length} 笔记录 · ${app.store.accounts().length} 个账户`}</Text>
+        <View class="flex-row items-center justify-between">
+          <Text testID="app-version" class="text-xs tabular-nums text-muted-foreground">{`版本 ${appInfo().version ?? "开发版"}`}</Text>
+          <Button testID="check-update" variant="link" size="sm" label="检查更新" onPress={() => checkForUpdates(false)} />
+        </View>
       </View>
     </View>
   );
@@ -378,6 +401,11 @@ function App() {
       }
     },
   };
+  if (desktop) {
+    // 启动后安静地查一次新版本，之后每 6 小时查一次。
+    setTimeout(() => checkForUpdates(true), 5000);
+    setInterval(() => checkForUpdates(true), UPDATE_CHECK_MS);
+  }
   return desktop ? <DesktopShell app={app} /> : <MobileShell app={app} />;
 }
 

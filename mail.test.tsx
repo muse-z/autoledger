@@ -108,7 +108,7 @@ test("fetches, confirms one, dismisses another and does not re-import them", asy
   expect(app.texts()).toContain("新邮件 4 封，识别出 0 笔待确认");
 
   await app.press("id:accept-all");
-  await app.press("id:back");
+  await app.back();
   await app.press("id:tab-home");
   expect(app.texts()).toContain("信用卡 · 星巴克咖啡");
   expect(entries.length).toBe(1);

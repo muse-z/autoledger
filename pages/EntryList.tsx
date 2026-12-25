@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { type AppCtx } from "../context";
-import { categoryIcon, dayLabel, type Entry, formatCents, groupByDay } from "../ledger";
+import { categoryIcon, channelLabel, dayLabel, type Entry, entryTime, formatCents, groupByDay } from "../ledger";
 import { amountClass, Card, Empty, enterUp, Icon, IconBadge, Pressable, signedAmount } from "../ui";
 
 /** 按天分组的账目列表；点一行进入编辑。电脑端是表格。 */
@@ -66,7 +66,12 @@ function EntryGroups(props: { app: AppCtx; entries: Entry[] }) {
                         <Marks e={e} />
                       </View>
                     </View>
-                    <Text class={amountClass(e.kind, "text-base")}>{signedAmount(e.kind, e.cents)}</Text>
+                    <View class="items-end gap-0.5">
+                      <Text class={amountClass(e.kind, "text-base")}>{signedAmount(e.kind, e.cents)}</Text>
+                      {entryTime(e) || e.channel ? (
+                        <Text class="text-xs tabular-nums text-muted-foreground">{[entryTime(e), channelLabel(e.channel)].filter(Boolean).join(" · ")}</Text>
+                      ) : null}
+                    </View>
                   </Pressable>
                 );
               })}
@@ -80,7 +85,15 @@ function EntryGroups(props: { app: AppCtx; entries: Entry[] }) {
 
 // ---------- 电脑端：表格 ----------
 
-const COL = { date: "w-24", cat: "w-32", account: "w-28", amount: "w-28 items-end" } as const;
+const COL = { date: "w-24", time: "w-16", cat: "w-28", account: "w-32", amount: "w-28 items-end" } as const;
+
+/** 账户一栏：账户名，后面跟支付来源（和账户同名时不重复写）。 */
+function accountCell(app: AppCtx, e: Entry): string {
+  if (e.kind === "transfer") return `${app.store.accountName(e.accountId)} → ${app.store.accountName(e.toAccountId)}`;
+  const account = app.store.accountName(e.accountId);
+  const channel = channelLabel(e.channel);
+  return channel && channel !== account ? `${account} · ${channel}` : account;
+}
 
 function EntryTable(props: { app: AppCtx; entries: Entry[] }) {
   const { store, nav } = props.app;
@@ -91,8 +104,9 @@ function EntryTable(props: { app: AppCtx; entries: Entry[] }) {
       <View style={m.style}>
         <View class="h-9 flex-row items-center gap-4 border-b border-border bg-muted/50 px-4">
           <Text class={`${COL.date} text-xs font-medium text-muted-foreground`}>日期</Text>
+          <Text class={`${COL.time} text-xs font-medium text-muted-foreground`}>时间</Text>
           <Text class={`${COL.cat} text-xs font-medium text-muted-foreground`}>分类</Text>
-          <Text class={`${COL.account} text-xs font-medium text-muted-foreground`}>账户</Text>
+          <Text class={`${COL.account} text-xs font-medium text-muted-foreground`}>账户 · 来源</Text>
           <Text class="min-w-20 flex-1 text-xs font-medium text-muted-foreground">备注</Text>
           <Text class={`${COL.amount} text-right text-xs font-medium text-muted-foreground`}>金额</Text>
         </View>
@@ -105,13 +119,12 @@ function EntryTable(props: { app: AppCtx; entries: Entry[] }) {
               class={`h-11 flex-row items-center gap-4 px-4 ${i === 0 ? "border-t border-border first:border-t-0" : ""}`}
             >
               <Text class={`${COL.date} text-xs tabular-nums text-foreground`}>{i === 0 ? dayLabel(g.date) : ""}</Text>
+              <Text class={`${COL.time} text-xs tabular-nums text-muted-foreground`}>{entryTime(e)}</Text>
               <View class={`${COL.cat} flex-row items-center gap-2`}>
                 <IconBadge size="sm" icon={categoryIcon(store.categories(), e.kind, e.category)} tone={e.kind === "income" ? "income" : e.kind === "transfer" ? "neutral" : "primary"} />
                 <Text class="shrink text-sm text-foreground line-clamp-1">{e.kind === "transfer" ? "转账" : e.category}</Text>
               </View>
-              <Text class={`${COL.account} text-sm text-muted-foreground line-clamp-1`}>
-                {e.kind === "transfer" ? `${store.accountName(e.accountId)} → ${store.accountName(e.toAccountId)}` : store.accountName(e.accountId)}
-              </Text>
+              <Text class={`${COL.account} text-sm text-muted-foreground line-clamp-1`}>{accountCell(props.app, e)}</Text>
               <View class="min-w-20 flex-1 flex-row items-center gap-1.5">
                 <Text class="shrink text-sm text-muted-foreground line-clamp-1">{[e.note, ...e.tags.map((t) => `#${t}`)].filter(Boolean).join("  ")}</Text>
                 <Marks e={e} />

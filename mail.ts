@@ -1,6 +1,6 @@
 // 邮件 → 账目：过滤规则、邮件设置的存取。纯函数，方便测试。
 
-import { DEFAULT_ACCOUNT_ID, type Entry, type Kind } from "./ledger";
+import { DEFAULT_ACCOUNT_ID, type Entry, isChannel, isTime, type Kind } from "./ledger";
 
 export interface MailRule {
   id: string;
@@ -67,6 +67,10 @@ export interface Candidate {
   category: string;
   note: string;
   date: string;
+  /** 交易时刻 HH:MM:SS（或 HH:MM）；不知道就没有。 */
+  time?: string;
+  /** 支付来源。 */
+  channel?: import("./ledger").Channel;
   from: string;
   subject: string;
   rule: string;
@@ -221,5 +225,9 @@ export function mailKey(account: MailAccount, mail: MailLike): string {
 
 export function candidateToEntry(c: Candidate, id: string, now: number, accountIds?: ReadonlySet<string>): Entry {
   const accountId = !accountIds || accountIds.has(c.accountId) ? c.accountId : DEFAULT_ACCOUNT_ID;
-  return { id, kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, createdAt: now, source: c.key, accountId, tags: [] };
+  return {
+    id, kind: c.kind, cents: c.cents, category: c.category, note: c.note, date: c.date, createdAt: now, source: c.key, accountId, tags: [],
+    ...(typeof c.time === "string" && isTime(c.time) ? { time: c.time } : {}),
+    ...(isChannel(c.channel) ? { channel: c.channel } : {}),
+  };
 }
