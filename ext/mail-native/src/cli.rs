@@ -210,3 +210,7 @@ mod tests {
         assert_eq!(run(&provider, prompt).unwrap(), result);
     }
 }
+
+#[path = "suggest.rs"]
+mod suggestion;
+pub use suggestion::suggest;

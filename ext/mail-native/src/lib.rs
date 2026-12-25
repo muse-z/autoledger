@@ -121,6 +121,18 @@ impl Mail {
         }
     }
 
+    /// 根据用户刚修改的备注为一笔其他收支推荐分类。
+    pub async fn suggest() -> Result<String, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || { let _ = tx.send(cli::suggest()); });
+            rx.await.map_err(|_| "分类线程退出".to_string())?
+        }
+        #[cfg(not(target_os = "macos"))]
+        { Ok(String::new()) }
+    }
+
     /// 用本机 CLI 解析交易或生成邮件筛选规则。
     pub async fn analyze(provider: String, prompt: String) -> Result<String, String> {
         #[cfg(target_os = "macos")]

@@ -75,8 +75,8 @@ function DrivePage(props:{app:AppCtx}) {
     <Card title="iCloud Drive 文件同步">
       <CloudStatusLine app={props.app}/>
       <Text class="text-sm text-muted-foreground">{d.phone
-        ? "请选择 iCloud Drive 中的「我的账本」文件夹。Mac 负责记账，手机只提交「其他」订单的分类和标签。"
-        : "此 Mac 保存主账本。手机提交的分类和标签通过校验后自动合并，冲突请在下方处理。"}</Text>
+        ? "请选择 iCloud Drive 中的「我的账本」文件夹。Mac 负责记账，手机只提交「其他」订单的分类、标签和备注。"
+        : "此 Mac 保存主账本。手机提交的分类、标签和备注通过校验后自动合并，冲突请在下方处理。"}</Text>
       {d.phone?<Button testID="choose-folder" label={d.linked()?"重新选择文件夹":"选择账本文件夹"} icon="cloud" onPress={()=>void run(d.choose)}/>:null}
       <View class="flex-row gap-2">
         {()=>c.enabled()?<Button variant="primary" testID="cloud-sync-now" label="立即同步" disabled={!d.linked()||busy()||c.state()==="syncing"} onPress={()=>void c.syncNow()}/>:null}
@@ -94,7 +94,7 @@ function DrivePage(props:{app:AppCtx}) {
         return <View class="gap-2 py-2">
           <Text class="text-foreground">{e?`${e.date} · ${e.note} · ¥${(e.cents/100).toFixed(2)}`:"订单已删除"}</Text>
           <Text class="text-muted-foreground">{e?["Mac",e.category,...e.tags].join(" · "):""}</Text>
-          <Text class="text-foreground">{["手机",p.category,...p.tags].join(" · ")}</Text>
+          <Text class="text-foreground">{["手机",p.category,...p.tags,p.note].filter(Boolean).join(" · ")}</Text>
           <View class="flex-row gap-2">
             <Button label="保留 Mac" onPress={()=>void run(()=>d.resolve(p,false))}/>
             {e?.category==="其他"?<Button label="采用手机打标" onPress={()=>void run(()=>d.resolve(p,true))}/>:null}

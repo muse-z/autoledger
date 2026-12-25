@@ -22,7 +22,7 @@ cat > "$plist.new" <<PLIST
 <key>Label</key><string>$label</string>
 <key>ProgramArguments</key><array><string>$worker/autoledger-mail</string></array>
 <key>RunAtLoad</key><true/>
-<key>StartInterval</key><integer>1800</integer>
+<key>StartInterval</key><integer>300</integer>
 <key>ProcessType</key><string>Background</string>
 <key>Umask</key><integer>63</integer>
 <key>StandardOutPath</key><string>$worker/worker.log</string>

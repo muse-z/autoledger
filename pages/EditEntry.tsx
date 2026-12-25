@@ -1,3 +1,4 @@
+import { requestCategory } from "../proposals";
 import { signal, Text, View } from "nsh";
 import { type AppCtx } from "../context";
 import { type Entry, formatCents, monthOf, newId, type TxKind } from "../ledger";
@@ -27,7 +28,7 @@ export function EditEntryPage(props: { app: AppCtx; id?: string; kind?: TxKind; 
     const e = toEntry(v);
     const key = props.mailKey;
     if (key && (mail.busy() || store.entries().some(x => x.source === key))) return "正在处理或已入账，请返回明细核对";
-    const saved = store.upsertEntry(e);
+    const saved = store.upsertEntry(existing && !demo ? requestCategory(existing,e) : e);
     if (key) void saved.then(() => mail.resolve(key), () => { /* store 显示写入错误，保留待确认记录 */ });
     if (!existing) month.set(monthOf(e.date));
     if (close) nav.pop();

@@ -18,6 +18,7 @@ mock.module("cloudkit-native",()=>({CloudKit:{drive(action,body){
   if(action==="read")return files[side==="ios"?"macos":"ios"];
   if(action==="write")files[side]=body;
 }}}));
+const {applySuggestion,requestCategory}=await import("../proposals.ts");
 const {createDrive,decide}=await import("../drive.ts");
 async function client(os,entries){
   Object.defineProperty(process,"platform",{value:side=os,configurable:true});
@@ -39,6 +40,21 @@ async function client(os,entries){
 const e={id:"a",kind:"expense",date:"2026-01-01",accountId:"acc-debit",cents:1234,category:"其他",tags:["旧账本"],note:"test",createdAt:1};
 const mac=await client("macos",[e]), phone=await client("ios",[]);
 const round=async()=>{await mac.sync();await phone.sync()};
+await round();
+await phone.drive.submit(phone.entry(),"其他",[],"午餐");
+await phone.sync();
+await round();
+const noted=phone.entry();
+assert.equal(noted.note,"午餐");
+assert.equal(noted.needsCategory,true);
+const master=JSON.parse(files.macos);
+const classification={id:e.id,stamp:master.meta.stamps["e:"+e.id],category:"餐饮"};
+assert.equal(applySuggestion(master.book,master.meta,classification).category,"餐饮");
+assert.equal(applySuggestion(master.book,master.meta,{...classification,stamp:0}),undefined);
+assert.equal(applySuggestion(master.book,master.meta,{...classification,category:"退款"}),undefined);
+assert(!requestCategory(e,{...e,note:"午餐",tags:["朋友"]}).needsCategory);
+assert(!requestCategory(e,{...e,note:"午餐",category:"购物"}).needsCategory);
+mac.change([e]);
 await round();
 await phone.drive.submit(phone.entry(),"餐饮",["早餐"]);
 await phone.sync();

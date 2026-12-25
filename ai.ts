@@ -29,7 +29,7 @@ export function ruleDraft(raw: string, id: string): MailRule {
 
 export function transactionPrompt(m: MailLike, accounts: Account[], categories: Category[]) {
   return instruction + `提取全部交易，返回 {"transactions":[{"kind":"expense","currency":"CNY","cents":1890,"merchant":"商户","date":"YYYY-MM-DD","category":"分类","accountId":"账户ID","evidence":"含交易动作、币种和唯一交易金额的原文短句","ambiguities":[]}]}。
-kind 为 expense/income/refund/transfer/repayment/unknown。金额为整数分，排除余额和额度。按交易发生日期。禁止猜测，不确定时填空并在 ambiguities 列出原因。非交易返回空数组。` +
+kind 为 expense/income/refund/transfer/repayment/unknown。金额为整数分，排除余额和额度。按交易发生日期。用途或分类不明时选择其他，categoryUncertain 设为 true。禁止猜测，影响入账事实的歧义在 ambiguities 列出原因。非交易返回空数组。` +
     JSON.stringify({
       accounts: accounts.filter(a => !a.archived).map(a => ({ id: a.id, name: redact(a.name), type: a.type })),
       categories: categories.filter(c => !c.archived).map(c => [c.kind, c.name]),
@@ -38,7 +38,7 @@ kind 为 expense/income/refund/transfer/repayment/unknown。金额为整数分�
 }
 
 function supportedAmount(evidence: string, cents: number) {
-  if (!/(消费|支付|扣款|实付|收入|到账|入账|收款|合计|付款|支出|工资|total|paid)/i.test(evidence)) return false;
+  if (!/(消费|支付|扣款|实付|收入|到账|入账|收款|合计|付款|支出|工资|存入|支取|转入|转出|total|paid)/i.test(evidence)) return false;
   const numbers = evidence.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? [];
   return numbers.length === 1 && Number(numbers[0]) === cents / 100 &&
     /元|人民币|¥|￥|CNY|RMB/i.test(evidence) && !/余额|额度|可用|积分|美元|日元|港元/.test(evidence);
@@ -55,15 +55,23 @@ export function review(raw: string, m: MailLike, s: MailSettings, rule: MailRule
   const key = mailKey(s.account, m);
   return (list.length ? list : [{}]).map((tx, index) => {
     const t = tx ?? {};
-    const issues: string[] = strings(t.ambiguities) ? [...t.ambiguities] : ["缺少歧义说明"];
-    if (/退款|退货|还款|转账/.test(m.subject + m.text)) issues.push("涉及退款、还款或转账");
+    const reasons: string[] = strings(t.ambiguities) ? t.ambiguities : ["缺少歧义说明"];
+    const issues = reasons.filter(r=> !/分类|类别|消费内容|具体用途|商品信息|消费场景|商户名称/.test(r) ||
+      /金额|币种|日期|时间|方向|账户|账号|交易类型|收支|重复|退款|还款|多笔/.test(r));
+    const evidence = typeof t.evidence === "string" ? t.evidence.trim() : "";
+    const transfer = t.kind === "transfer" || /转账/.test(m.subject + m.text);
+    const debit = /消费|支付|扣款|实付|付款|支出|支取|转出/.test(evidence);
+    const credit = /收入|到账|入账|收款|工资|存入|转入/.test(evidence);
+    const direction = t.kind === "transfer" && debit !== credit ? (debit ? "expense" : "income") : t.kind;
+    if (transfer && (debit === credit || debit !== (direction === "expense"))) issues.push("转账方向不明确");
+    const uncertain = transfer || t.categoryUncertain===true || reasons.length!==issues.length;
+    if (/退款|退货|还款|理财|赎回/.test(m.subject + m.text)) issues.push("请核对退款、还款或理财交易");
     if (m.text.length >= 20000) issues.push("正文可能被截断");
     if (!list.length) issues.push("未识别到交易，请忽略或手动填写");
     if (list.length > 1) issues.push("同一封邮件包含多笔交易");
-    if (!["expense","income"].includes(t.kind)) issues.push("请核对交易类型：" + String(t.kind ?? "未知"));
+    if (!["expense","income"].includes(direction)) issues.push("请核对交易类型：" + String(t.kind ?? "未知"));
     if (t.currency !== "CNY") issues.push("请核对币种并换算为人民币");
     const cents = Number.isSafeInteger(t.cents) && t.cents > 0 && t.cents < 1e14 ? t.cents : 0;
-    const evidence = typeof t.evidence === "string" ? t.evidence.trim() : "";
     if (!cents || !evidence || !(m.subject + "\n" + m.text).includes(evidence) || !supportedAmount(evidence, cents))
       issues.push("金额缺少唯一的原文依据");
     const date = typeof t.date === "string" && /^\d{4}-\d\d-\d\d$/.test(t.date) && Number.isFinite(Date.parse(t.date))
@@ -71,14 +79,14 @@ export function review(raw: string, m: MailLike, s: MailSettings, rule: MailRule
     if (!date) issues.push("交易日期异常");
     const account = accounts.find(a => !a.archived && a.id === t.accountId);
     if (!account) issues.push("账户未匹配");
-    const kind = t.kind === "income" || t.kind === "refund" ? "income" : "expense";
+    const kind = direction === "income" || t.kind === "refund" ? "income" : "expense";
     const category = categories.find(c => !c.archived && c.kind === kind && c.name === t.category);
-    if (!category) issues.push("分类未匹配");
+
     const merchant = typeof t.merchant === "string" ? t.merchant.trim() : "";
-    if (!merchant) issues.push("缺少商户");
-    return { key: index ? key + "#" + index : key, kind, cents, date: date || today, category: category?.name ?? "其他",
+
+    return { key: index ? key + "#" + index : key, kind, cents, date: date || today, category: uncertain || !merchant ? "其他" : category?.name ?? "其他",
       accountId: account?.id ?? "", note: merchant || m.subject, from: m.from, subject: m.subject, rule: rule.name,
-      issues, evidence, original: m.text, suggestedKind: t.kind === "transfer" || t.kind === "repayment" ? "transfer" : kind };
+      issues, evidence, original: m.text, suggestedKind: direction === "transfer" || t.kind === "repayment" ? "transfer" : kind };
   });
 }
 

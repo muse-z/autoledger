@@ -33,10 +33,10 @@ export function createDrive(store:Store) {
     active.set(phone || linked());
   };
   const choose=async()=>{linked.set(!!await file("choose"))};
-  const submit=async(e:Entry,category:string,tags:string[])=>{
+  const submit=async(e:Entry,category:string,tags:string[],note?:string)=>{
     if(!phone || !state.ledger) throw Error("请先在「我的」同步 Mac 账本");
     if(store.realEntries().find(x=>x.id===e.id)!==e) throw Error("账目已更新，请重新打开");
-    const p={id:newId(),entryId:e.id,category,tags,base:store.meta().stamps["e:"+e.id]??0};
+    const p={id:newId(),entryId:e.id,category,tags,note,base:store.meta().stamps["e:"+e.id]??0};
     if(decide(store.realBook(),store.meta(),p)==="conflict") throw Error("仅可修改其他分类，标签不超过 10 个，不能使用系统标签");
     if(state.queue.some(x=>x.entryId===e.id))throw Error("这笔修改正在等待 Mac 处理");
     await save({...state,queue:[...state.queue,p]});
@@ -132,7 +132,7 @@ export function createDrive(store:Store) {
     return job;
   }
   return {active,phone,linked,conflicts,pending,notice,init,choose,
-    submit:(e:Entry,c:string,t:string[])=>serial(()=>submit(e,c,t)),
+    submit:(e:Entry,c:string,t:string[],note?:string)=>serial(()=>submit(e,c,t,note)),
     resolve:(p:Proposal,a:boolean)=>serial(()=>resolve(p,a)),
     sync:()=>serial(phone?receive:send)};
 }

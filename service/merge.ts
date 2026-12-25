@@ -1,7 +1,7 @@
 declare const Bun: {stdin: {text(): Promise<string>}};
 // Pure merge rules shared with the Mac UI. No file, network or database access here.
 import {collectInbox} from "../inbox";
-import {decide, validProposal} from "../proposals";
+import {applySuggestion,decide, validProposal} from "../proposals";
 import {stampChanges, type SyncMeta} from "../sync";
 import type {Book} from "../ledger";
 
@@ -30,5 +30,9 @@ if(requests) {
     replies[p.id]="accepted";
     accepted++;
   }
+}
+if(input.suggestion){
+  const next=applySuggestion(book,meta,input.suggestion);
+  if(next) update({...book,entries:book.entries.map(e=>e.id===next.id?next:e)});
 }
 console.log(JSON.stringify({book,meta,replies,accepted,conflicts,added:batch.ready.length,review:batch.review.length}));

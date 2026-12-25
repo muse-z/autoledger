@@ -20,7 +20,7 @@ try {
     const cloud = join(cwd,name);
     writeFileSync(cloud,readFileSync(cloud,"utf8").replace('from "cloudkit-native"', 'from "./offline"'));
   }
-  for (const name of ["drive.ts","MailPage.tsx","store.ts","mail.test.tsx"]) {
+  for (const name of ["cloud.ts","drive.ts","MailPage.tsx","store.ts","mail.test.tsx"]) {
     const file = join(cwd,name);
     const source = readFileSync(file,"utf8").replaceAll('from "mail-native"', 'from "./offline"')
       .replaceAll('"mail-native":','"nsh":')

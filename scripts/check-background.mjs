@@ -35,7 +35,13 @@ try{
   assert.equal(first.book.entries[0].cents,999);
   run();
   assert.deepEqual(first,read());
-  const p={entryId:item.key,base:first.meta.stamps["e:"+item.key],category:"餐饮",tags:["test"],id:"phone"};
+  const p={entryId:item.key,base:first.meta.stamps["e:"+item.key],category:"其他",tags:[],note:"工作午餐",id:"phone"};
+  mkdirSync(home+"/.local/bin",{recursive:true});
+  writeFileSync(dir+"/worker/config.json",JSON.stringify({provider:"pi"}));
+  writeFileSync(home+"/.local/bin/pi",`#!/bin/sh
+grep -q '工作午餐' || exit 1
+echo '{"transactions":[{"category":"餐饮"}]}'
+`,{mode:0o700});
   writeFileSync(drive+"/AutoLedger-iPhone.json",JSON.stringify({format:"ledger-labels-v1",ledger:"fixture",queue:[p,{...p,id:"stale"}]}));
   settings(false);
   run();
@@ -44,6 +50,8 @@ try{
   assert.match(run(),/accepted=1 conflicts=1/);
   const last=read();
   assert.equal(last.book.entries[0].category,"餐饮");
+  assert.equal(last.book.entries[0].note,"工作午餐");
+  assert.equal(last.book.entries[0].needsCategory,undefined);
   assert.equal(last.replies.phone,"accepted");
   assert.equal(last.replies.stale,undefined);
   assert.ok(last.revision>first.revision);
@@ -53,7 +61,7 @@ try{
   assert.throws(run);
   assert.throws(run);
   assert.equal(read().revision,last.revision+100000);
-  assert.equal(db.query("SELECT max(revision) r FROM books").get().r,3);
+  assert.equal(db.query("SELECT max(revision) r FROM books").get().r,4);
   db.close();
   console.log("Background sync passed: mail, review, replay, pause, phone edits, conflicts and newer snapshots");
 }finally{rmSync(home,{recursive:true,force:true})}

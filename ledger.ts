@@ -11,6 +11,7 @@ export interface Entry {
   /** 分类名；转账为空串。 */
   category: string;
   note: string;
+  needsCategory?: boolean;
   /** 日期 YYYY-MM-DD。 */
   date: string;
   createdAt: number;
@@ -514,6 +515,7 @@ function decodeEntry(e: any, accountIds: Set<string>): Entry | null {
     cents: e.cents,
     category: e.kind === "transfer" ? "" : typeof e.category === "string" ? e.category : "其他",
     note: typeof e.note === "string" ? e.note : "",
+    ...(e.needsCategory === true ? {needsCategory:true} : {}),
     date: e.date,
     createdAt: Number(e.createdAt) || 0,
     accountId,

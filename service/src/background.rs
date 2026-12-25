@@ -14,12 +14,24 @@ fn file(op: &str, body: &str) -> Result<String> {
 }
 
 pub fn sync(root: &Path) -> Result<()> {
+    let pending = merge(root, V::Null)?;
+    // Never hold the app writer lock while waiting for the subscription CLI.
+    if pending {
+        let raw = cli::suggest()?;
+        if !raw.is_empty() {
+            merge(root, parse(&raw)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn merge(root: &Path, suggestion: V) -> Result<bool> {
     let lock = fs::File::create(root.join("writer.lock")).map_err(|_| "writer lock unavailable")?;
     match lock.try_lock() {
         Ok(()) => (),
         Err(fs::TryLockError::WouldBlock) => {
             println!("sync delegated to running app");
-            return Ok(());
+            return Ok(false);
         }
         Err(_) => return Err("writer lock failed".into()),
     }
@@ -84,7 +96,7 @@ pub fn sync(root: &Path) -> Result<()> {
     let now = chrono::Utc::now().timestamp_millis() as u64;
     let pending = read_settings(&storage, "ledger.mail.pending.v1", "[]")?;
     let handled = read_settings(&storage, "ledger.mail.v1", "{}")?["handled"].clone();
-    let input = json!({"snapshot":snapshot,"after":after,"rows":rows,"pending":pending,
+    let input = json!({"suggestion":suggestion,"snapshot":snapshot,"after":after,"rows":rows,"pending":pending,
         "handled":handled.as_array().cloned().unwrap_or_default(),"replies":replies,
         "requests":request.as_ref().ok(),"ledger":ledger,"now":now});
     let result = parse(&cli::execute(
@@ -161,5 +173,9 @@ pub fn sync(root: &Path) -> Result<()> {
     }
     requests?;
     request?;
-    Ok(())
+    Ok(next["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["needsCategory"] == true))
 }

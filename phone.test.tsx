@@ -56,6 +56,12 @@ test("browse categories and search the ledger on each platform",async()=>{
    expect(app.count("id:entry-demo1")).toBe(0);
    await app.press("id:entry-demo4");
    await app.waitFor("id:label-餐饮");
+   await app.waitFor("id:label-note");
+   await app.type("id:label-note","工作午餐");
+   await app.waitFor("提交并自动分类");
+   await app.wait(400);
+   await app.press("id:label-餐饮");
+   await app.waitFor("提交给 Mac");
    expect(app.count("id:submit-label")).toBe(1);
    return;
  }

@@ -94,6 +94,7 @@ dependencies = [
  "objc2-foundation",
  "regex",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

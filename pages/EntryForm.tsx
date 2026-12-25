@@ -160,6 +160,8 @@ export function EntryForm(props: {
         </Field>
         <Field label="标签" hint="空格分隔，如 #出差 #报销" class="flex-1">
           <TextInput testID="tags" placeholder="可选" autoCapitalize="none" value={tags()} onChange={(e) => tags.set(e.value)} />
+          {()=>init.id && !store.demo() && init.category==="其他" && category()==="其他" && note().trim()!==init.note && note().trim() && parseTags(tags()).every(t=>t==="旧账本") ?
+            <Text class="text-xs text-muted-foreground">保存后由 AI 根据备注自动分类</Text>:null}
         </Field>
       </View>
       {props.extra}

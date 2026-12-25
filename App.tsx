@@ -326,7 +326,7 @@ function MobileSubPage(props: { app: AppCtx; route: Route }) {
   return (
     <NavPage title={title} header={<PageHeader title={title} onBack={() => props.app.nav.pop()} />}>
       <View class="flex-1 bg-background pb-[env(safe-area-inset-bottom)]">
-        <Scroll class="flex-1" contentClass="gap-4 p-4">
+        <Scroll keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" class="flex-1" contentClass="gap-4 p-4">
           {routeContent(props.app, props.route)}
         </Scroll>
       </View>

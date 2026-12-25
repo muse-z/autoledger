@@ -12,10 +12,23 @@ const response = (...rows) => JSON.stringify({transactions:rows});
 const rows = (...list) => review(response(...list),m,s,s.rules[0],book.accounts,book.categories,m.date);
 const safe = c => eligible(c,book.accounts,book.categories);
 assert(safe(rows(tx)[0]));
+for (const kind of ["transfer","expense","income"]) {
+  const [c] = review(response({...tx,kind}),{...m,text:"微信转账快捷支付18.90元"},s,s.rules[0],book.accounts,book.categories,m.date);
+  assert.equal(safe(c),kind!=="income");
+  assert.equal(c.category,"其他");
+  if (safe(c)) assert.equal(c.kind,"expense");
+}
+assert(!safe(rows({...tx,kind:"transfer",evidence:"18.90元"})[0]));
+for(const patch of [{category:"?"},{merchant:""},{ambiguities:["无法细分分类"]},{categoryUncertain:true}]){
+  const c=rows({...tx,...patch})[0];
+  assert(safe(c));
+  assert.equal(c.category,"其他");
+}
+assert(!safe(rows({...tx,ambiguities:["分类和金额有疑问"]})[0]));
 assert.equal(matchRule({...m,from:"cmbchina.com <bot@evil.test>"},s.rules),null);
 assert.equal(matchRule({...m,from:"bot@cmbchina.com.evil.test"},s.rules),null);
 assert.equal(matchRule({...m,from:"bot@msg.cmbchina.com"},s.rules)?.id,"bank");
-for (const patch of [{evidence:"900元",cents:90000},{evidence:"余额900元",cents:90000},{accountId:"bad"},{category:"?"},{date:"2026-02-30"},
+for (const patch of [{evidence:"900元",cents:90000},{evidence:"余额900元",cents:90000},{accountId:"bad"},{date:"2026-02-30"},
     {cents:1900},{ambiguities:["请核对"]},{kind:"refund"},{currency:"USD"},{ambiguities:null}])
   assert(!safe(rows({...tx,...patch})[0]));
 assert(!rows(tx,tx).some(safe));

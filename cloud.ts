@@ -1,3 +1,5 @@
+import { Mail } from "mail-native";
+import { applySuggestion } from "./proposals";
 // iCloud 同步引擎（CloudKit）：决定什么时候同步，把 CloudKit 报告的事件交给 sync.ts 合并。
 //
 // CloudKit 本身在 ext/cloudkit-native（CKSyncEngine，私有数据库，记录区 Ledger）。
@@ -36,6 +38,25 @@ export type CloudSync = ReturnType<typeof createCloudSync>;
 
 export function createCloudSync(store: Store) {
   const drive = createDrive(store);
+  let classifying=false;
+  const suggest = async () => {
+    if (classifying || process.platform!=="macos" || !process.dataDir || !store.loaded()
+      || !store.realEntries().some(e=>e.needsCategory)) return;
+    classifying=true;
+    try {
+      await store.flush();
+      const raw=await Mail.suggest();
+      if(raw) {
+        const next=applySuggestion(store.realBook(),store.meta(),JSON.parse(raw));
+        if(next) await store.replaceRealEntry(next);
+      }
+    } catch { /* Pending flag stays in SQLite. Retry on the next tick. */ }
+    finally { classifying=false; }
+  };
+  if(process.platform==="macos" && process.dataDir) {
+    effect(()=>{ store.localRevision(); store.loaded(); void suggest(); });
+    setInterval(()=>void suggest(),30000);
+  }
   const enabled = signal(false);
   const state = signal<CloudState>("off");
   const message = signal("");
@@ -240,7 +261,9 @@ export function createCloudSync(store: Store) {
     if (lifecycle() === "active" && untracked(enabled) && untracked(store.loaded)) void syncNow();
   });
   setInterval(() => {
-    if (enabled() && lifecycle() === "active") void syncNow();
+    // Mac 客户端持有账本写锁时，后台服务会让出同步，即使窗口不在前台。
+    const desktopDrive = process.platform === "macos" && drive.active();
+    if (enabled() && (desktopDrive || lifecycle() === "active")) void syncNow();
   }, INTERVAL_MS);
 
   return { drive, enabled, state, message, lastSyncAt, setEnabled, syncNow, start };
